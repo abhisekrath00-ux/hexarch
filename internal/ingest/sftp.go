@@ -54,7 +54,11 @@ func (s *Server) Run(ctx context.Context) {
 		}
 		ep := ep
 		go func() {
-			if err := s.serve(ctx, ep); err != nil && ctx.Err() == nil {
+			serve := s.serve
+			if strings.EqualFold(ep.Protocol, "ftps") {
+				serve = s.serveFTPS
+			}
+			if err := serve(ctx, ep); err != nil && ctx.Err() == nil {
 				s.App.Log.Printf("sftp endpoint %s: %v", ep.Name, err)
 			}
 		}()

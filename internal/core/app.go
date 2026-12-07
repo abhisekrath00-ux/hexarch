@@ -39,6 +39,13 @@ type IngestEndpoint struct {
 	Template string `json:"template"`
 	Enabled  bool   `json:"enabled"`
 	Bind     string `json:"bind"`
+	// Protocol is "sftp" (default) or "ftps" (explicit FTP over TLS, AUTH TLS).
+	Protocol string `json:"protocol"`
+	// PasvMin/PasvMax limit the FTPS passive data ports (open them in the firewall).
+	PasvMin int `json:"pasv_min"`
+	PasvMax int `json:"pasv_max"`
+	// PublicIP is announced in PASV replies when the server is behind NAT.
+	PublicIP string `json:"public_ip"`
 }
 
 // Config is the static node configuration (/etc/hexarch/config.json).
