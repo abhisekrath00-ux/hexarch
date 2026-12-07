@@ -26,6 +26,9 @@ func TestSFTPIngest(t *testing.T) {
 	for i := 1; i <= 2; i++ {
 		os.MkdirAll(filepath.Join(root, "disks", fmt.Sprintf("b%d", i)), 0o755)
 	}
+	dbURL, dbDone := core.TestDatabase()
+	cfg.DatabaseURL = dbURL
+	t.Cleanup(dbDone)
 	a, err := core.New(cfg)
 	if err != nil {
 		t.Fatal(err)

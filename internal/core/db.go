@@ -69,17 +69,27 @@ CREATE TABLE IF NOT EXISTS recent_searches(user_id INTEGER, q TEXT, ts INTEGER);
 CREATE TABLE IF NOT EXISTS orphans(path TEXT, disk_id TEXT, size INTEGER, found INTEGER, state TEXT DEFAULT 'new', PRIMARY KEY(path, disk_id));
 CREATE TABLE IF NOT EXISTS metrics(ts INTEGER, k TEXT, v REAL);
 CREATE INDEX IF NOT EXISTS idx_metrics ON metrics(k, ts);
-CREATE TABLE IF NOT EXISTS ingest_creds(endpoint TEXT, user TEXT, pass_hash TEXT, project TEXT DEFAULT "", PRIMARY KEY(endpoint, user));
+CREATE TABLE IF NOT EXISTS ingest_creds(endpoint TEXT, user TEXT, pass_hash TEXT, project TEXT DEFAULT '', PRIMARY KEY(endpoint, user));
 `
 
-// DB wraps the catalog database.
+// DB wraps the catalog database. The catalog runs on PostgreSQL (default for
+// multi-user installs) or on an embedded SQLite file (small single-server installs).
+// All SQL in the application is written once in SQLite style; for PostgreSQL the
+// statements are translated by dialect.go.
 type DB struct {
 	*sql.DB
 	Path string
+	PG   bool
 }
 
-func OpenDB(path string) (*DB, error) {
-	dsn := "file:" + path + "?_pragma=busy_timeout(8000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)&_pragma=synchronous(NORMAL)"
+// OpenDB opens the catalog. A value starting with postgres:// or postgresql:// selects
+// PostgreSQL; anything else is the path of a SQLite file.
+func OpenDB(dsn string) (*DB, error) {
+	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
+		return openPG(dsn)
+	}
+	path := dsn
+	dsn = "file:" + path + "?_pragma=busy_timeout(8000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)&_pragma=synchronous(NORMAL)"
 	d, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -103,6 +113,13 @@ func (d *DB) MetaInt(k string) int64 { n, _ := strconv.ParseInt(d.GetMeta(k), 10
 
 // NextSeq returns a catalog-wide monotonic sequence number (also written to manifests).
 func (d *DB) NextSeq() int64 {
+	if d.PG {
+		var n int64
+		if err := d.QueryRow(`INSERT INTO meta(k,v) VALUES('seq','1') ON CONFLICT(k) DO UPDATE SET v=(meta.v::bigint+1)::text RETURNING v`).Scan(&n); err != nil {
+			return time.Now().UnixNano()
+		}
+		return n
+	}
 	tx, err := d.Begin()
 	if err != nil {
 		return time.Now().UnixNano()

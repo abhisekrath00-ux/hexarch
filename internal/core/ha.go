@@ -105,7 +105,7 @@ func (a *App) BackupCatalog(user string) (string, error) {
 	dir := filepath.Join(a.Cfg.DataDir, "backups")
 	os.MkdirAll(dir, 0o750)
 	tmp := filepath.Join(dir, fmt.Sprintf(".snap-%d.db", time.Now().UnixNano()))
-	if _, err := a.DB.Exec(`VACUUM INTO ?`, tmp); err != nil {
+	if err := a.DB.snapshotTo(tmp); err != nil {
 		return "", err
 	}
 	defer os.Remove(tmp)
@@ -207,25 +207,8 @@ func (a *App) restoreConfigFromSnapshot(disks []string) (string, error) {
 	out.Close()
 	in.Close()
 	defer os.Remove(tmp)
-	conn, err := a.DB.Conn(context.Background())
-	if err != nil {
+	if err := a.importSnapshot(tmp); err != nil {
 		return "", err
-	}
-	defer conn.Close()
-	if _, err := conn.ExecContext(context.Background(), `ATTACH DATABASE ? AS snap`, tmp); err != nil {
-		return "", err
-	}
-	defer conn.ExecContext(context.Background(), `DETACH DATABASE snap`)
-	for _, t := range []string{"users", "grants", "api_tokens", "settings", "policies", "templates", "folders", "bitlocker_keys", "audit", "ingest_creds", "saved_searches"} {
-		if _, err := conn.ExecContext(context.Background(), `INSERT OR REPLACE INTO main.`+t+` SELECT * FROM snap.`+t); err != nil {
-			a.Log.Printf("restore %s: %v", t, err)
-		}
-	}
-	for _, k := range []string{"keyring", "disk_counter", "set_counter", "doctype_map", "install_id", "seq"} {
-		var v string
-		if conn.QueryRowContext(context.Background(), `SELECT v FROM snap.meta WHERE k=?`, k).Scan(&v) == nil {
-			conn.ExecContext(context.Background(), `INSERT OR REPLACE INTO main.meta(k,v) VALUES(?,?)`, k, v)
-		}
 	}
 	a.loadKeyring()
 	return bestName, nil

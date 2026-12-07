@@ -69,6 +69,9 @@ func setup(t *testing.T) (*cl, *core.App) {
 	for i := 1; i <= 3; i++ {
 		os.MkdirAll(filepath.Join(root, "disks", fmt.Sprintf("bay%02d", i)), 0o755)
 	}
+	dbURL, dbDone := core.TestDatabase()
+	cfg.DatabaseURL = dbURL
+	t.Cleanup(dbDone)
 	a, err := core.New(cfg)
 	if err != nil {
 		t.Fatal(err)

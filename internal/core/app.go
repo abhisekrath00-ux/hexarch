@@ -53,6 +53,7 @@ type Config struct {
 	NodeID             string           `json:"node_id"`
 	Role               string           `json:"role"` // active | standby
 	DataDir            string           `json:"data_dir"`
+	DatabaseURL        string           `json:"database_url"` // postgres://... (default for multi-user installs); empty = embedded SQLite in data_dir
 	Listen             string           `json:"listen"`
 	DiskGlobs          []string         `json:"disk_globs"`
 	AllowNonMountpoint bool             `json:"allow_non_mountpoint"`
@@ -160,7 +161,14 @@ func New(cfg *Config) (*App, error) {
 	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
 		return nil, err
 	}
-	db, err := OpenDB(filepath.Join(cfg.DataDir, "catalog.db"))
+	dsn := cfg.DatabaseURL
+	if dsn == "" {
+		dsn = os.Getenv("HEXARCH_DATABASE_URL")
+	}
+	if dsn == "" {
+		dsn = filepath.Join(cfg.DataDir, "catalog.db")
+	}
+	db, err := OpenDB(dsn)
 	if err != nil {
 		return nil, err
 	}

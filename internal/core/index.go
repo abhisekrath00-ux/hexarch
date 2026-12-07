@@ -44,8 +44,16 @@ func (a *App) indexFile(rid int64, f *FileRec, content string, plain bool) {
 	if !plain || !textExts[f.Ext] || !utf8.ValidString(content) {
 		content = ""
 	}
-	a.DB.Exec(`DELETE FROM files_fts WHERE rowid=?`, rid)
-	a.DB.Exec(`INSERT INTO files_fts(rowid,name,tags,description,content,project,device) VALUES(?,?,?,?,?,?,?)`, rid, f.Name+" "+f.OrigName, strings.Join(f.Tags, " "), f.Description, content, f.Project, f.Device)
+	if a.DB.PG {
+		if len(content) > 400000 {
+			content = content[:400000]
+		}
+		a.DB.Exec(`INSERT INTO files_fts(rid,doc) VALUES(?, setweight(to_tsvector('simple',?),'A') || setweight(to_tsvector('simple',?),'B') || setweight(to_tsvector('simple',?),'C') || to_tsvector('simple',?))
+			ON CONFLICT (rid) DO UPDATE SET doc=excluded.doc`, rid, f.Name+" "+f.OrigName, strings.Join(f.Tags, " "), f.Description+" "+f.Project+" "+f.Device, content)
+	} else {
+		a.DB.Exec(`DELETE FROM files_fts WHERE rowid=?`, rid)
+		a.DB.Exec(`INSERT INTO files_fts(rowid,name,tags,description,content,project,device) VALUES(?,?,?,?,?,?,?)`, rid, f.Name+" "+f.OrigName, strings.Join(f.Tags, " "), f.Description, content, f.Project, f.Device)
+	}
 	a.DB.Exec(`DELETE FROM trgm WHERE rid=?`, rid)
 	tx, err := a.DB.Begin()
 	if err != nil {

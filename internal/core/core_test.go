@@ -19,6 +19,9 @@ func newTestApp(t *testing.T, ndisks int) *App {
 	t.Helper()
 	root := t.TempDir()
 	cfg := &Config{NodeID: "test1", DataDir: filepath.Join(root, "data"), DiskGlobs: []string{filepath.Join(root, "disks", "bay*")}, AllowNonMountpoint: true}
+	dbURL, dbDone := TestDatabase()
+	cfg.DatabaseURL = dbURL
+	t.Cleanup(dbDone)
 	for i := 1; i <= ndisks; i++ {
 		os.MkdirAll(filepath.Join(root, "disks", fmt.Sprintf("bay%02d", i)), 0o755)
 	}

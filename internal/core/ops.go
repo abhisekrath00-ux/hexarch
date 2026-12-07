@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // DeleteFile moves a file (all of its versions) to trash on every copy. Admin only (enforced by the API).
@@ -372,6 +373,15 @@ func ftsQuery(q string) string {
 	return strings.Join(parts, " ")
 }
 
+// ftsQueryPG builds a prefix-AND tsquery from letters and digits only (safe to embed).
+func ftsQueryPG(q string) string {
+	var parts []string
+	for _, w := range strings.FieldsFunc(q, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		parts = append(parts, w+":*")
+	}
+	return strings.Join(parts, " & ")
+}
+
 // Search runs quick and advanced search with access filtering. Never touches the disks.
 func (a *App) Search(u *User, q SearchQuery) (*SearchResult, error) {
 	if q.Limit <= 0 || q.Limit > 500 {
@@ -402,10 +412,20 @@ func (a *App) Search(u *User, q SearchQuery) (*SearchResult, error) {
 	if strings.TrimSpace(q.Q) != "" {
 		fq := ftsQuery(q.Q)
 		var n int
-		if fq != "" {
+		pgq := ""
+		if a.DB.PG {
+			pgq = ftsQueryPG(q.Q)
+			if pgq != "" {
+				a.DB.QueryRow(`SELECT count(*) FROM files_fts WHERE doc @@ to_tsquery('simple','` + pgq + `')`).Scan(&n)
+			}
+		} else if fq != "" {
 			a.DB.QueryRow(`SELECT count(*) FROM files_fts WHERE files_fts MATCH ?`, fq).Scan(&n)
 		}
-		if n > 0 {
+		if n > 0 && a.DB.PG {
+			join = " JOIN files_fts ON files_fts.rid=f.rid"
+			add("files_fts.doc @@ to_tsquery('simple','" + pgq + "')")
+			order = "ts_rank(files_fts.doc, to_tsquery('simple','" + pgq + "')) DESC, f.upload_ts DESC"
+		} else if n > 0 {
 			join = " JOIN files_fts ON files_fts.rowid=f.rid"
 			add("files_fts MATCH ?", fq)
 			order = "bm25(files_fts), f.upload_ts DESC"

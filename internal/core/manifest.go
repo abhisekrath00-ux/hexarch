@@ -2,7 +2,6 @@ package core
 
 import (
 	"bufio"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -226,7 +225,7 @@ func appendUniq(s []string, v string) []string {
 }
 
 // applyLine replays one manifest record into the catalog (idempotent).
-func applyLine(tx *sql.Tx, a *App, l *ManLine) error {
+func applyLine(tx *Tx, a *App, l *ManLine) error {
 	switch l.Op {
 	case "put":
 		cur := 1
