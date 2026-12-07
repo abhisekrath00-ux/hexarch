@@ -115,3 +115,37 @@ func TestDiskReturnsAndResyncs(t *testing.T) {
 	}
 	t.Fatal("returned disk was not brought up to date")
 }
+
+// Placement spreads new files across equal sets instead of filling the first.
+func TestPlacementBalances(t *testing.T) {
+	a := newTestApp(t, 6)
+	d := a.ListDisks(false)
+	s1, _ := a.CreateSet("P1", []string{d[0].DiskID, d[1].DiskID}, "a", "admin")
+	s2, _ := a.CreateSet("P1", []string{d[2].DiskID, d[3].DiskID}, "b", "admin")
+	s3, _ := a.CreateSet("P1", []string{d[4].DiskID, d[5].DiskID}, "c", "admin")
+	cnt := map[string]int{}
+	for i := 0; i < 30; i++ {
+		f := putStr(t, a, "P", "f"+string(rune('a'+i%26))+string(rune('a'+i/26))+".txt", strings.Repeat("x", 4096+i))
+		cnt[f.SetID]++
+	}
+	for _, s := range []*SetRec{s1, s2, s3} {
+		if cnt[s.SetID] < 5 {
+			t.Fatalf("set %s got only %d of 30 files: %v", s.SetID, cnt[s.SetID], cnt)
+		}
+	}
+}
+
+func TestPlacementProjectAffinity(t *testing.T) {
+	a := newTestApp(t, 4)
+	a.DB.SetSetting("placement_mode", "project")
+	d := a.ListDisks(false)
+	a.CreateSet("P1", []string{d[0].DiskID, d[1].DiskID}, "a", "admin")
+	a.CreateSet("P1", []string{d[2].DiskID, d[3].DiskID}, "b", "admin")
+	first := putStr(t, a, "Alpha", "one.txt", "1")
+	for i := 0; i < 6; i++ {
+		f := putStr(t, a, "Alpha", "n"+string(rune('a'+i))+".txt", "data")
+		if f.SetID != first.SetID {
+			t.Fatalf("project Alpha split across sets")
+		}
+	}
+}

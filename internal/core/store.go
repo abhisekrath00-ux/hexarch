@@ -209,11 +209,41 @@ func (c *captureWriter) Write(p []byte) (int, error) {
 }
 
 // pickSet chooses the set a new file goes to: right profile, healthy, most free space.
-func (a *App) pickSet(profile string, need int64, prefer string) (*SetRec, error) {
+func (a *App) pickSet(profile string, need int64, prefer, project string) (*SetRec, error) {
 	skip := a.DB.SettingBool("skip_degraded_for_new_writes")
 	fill := a.DB.SettingInt("fill_limit_pct")
 	var best *SetRec
-	var bestFree int64 = -1
+
+	mode := a.DB.Setting("placement_mode")
+	affinity := map[string]int64{}
+	if mode == "project" && project != "" {
+		rows, err := a.DB.Query(`SELECT set_id, count(*) FROM files WHERE project=? AND deleted=0 GROUP BY set_id`, project)
+		if err == nil {
+			for rows.Next() {
+				var id string
+				var n int64
+				rows.Scan(&id, &n)
+				affinity[id] = n
+			}
+			rows.Close()
+		}
+	}
+	// better: more free space wins; sets within 5% free-space of each other are
+	// balanced by fewest bytes already stored in the catalog.
+	better := func(x, y *SetRec) bool {
+		d := x.FreeBytes - y.FreeBytes
+		tol := y.FreeBytes / 20
+		if d > tol {
+			return true
+		}
+		if d < -tol {
+			return false
+		}
+		if x.Bytes != y.Bytes {
+			return x.Bytes < y.Bytes
+		}
+		return x.FreeBytes > y.FreeBytes
+	}
 	consider := func(s *SetRec, allowDegraded bool) {
 		if s.Service && s.Healthy < s.Copies {
 			return
@@ -230,8 +260,21 @@ func (a *App) pickSet(profile string, need int64, prefer string) (*SetRec, error
 				return
 			}
 		}
-		if s.FreeBytes > bestFree {
-			best, bestFree = s, s.FreeBytes
+		if best == nil {
+			best = s
+			return
+		}
+		switch mode {
+		case "fill-first":
+			// keep the earliest set until it reaches the fill limit
+		case "project":
+			if affinity[s.SetID] > affinity[best.SetID] || (affinity[s.SetID] == affinity[best.SetID] && better(s, best)) {
+				best = s
+			}
+		default:
+			if better(s, best) {
+				best = s
+			}
 		}
 	}
 	sets := a.ListSets()
@@ -373,7 +416,7 @@ func (a *App) Put(req PutReq) (*FileRec, error) {
 	if need < 0 {
 		need = 0
 	}
-	set, err := a.pickSet(profile, need, prefer)
+	set, err := a.pickSet(profile, need, prefer, req.Project)
 	if err != nil {
 		return nil, err
 	}

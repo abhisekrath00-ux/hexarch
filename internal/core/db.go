@@ -122,6 +122,7 @@ func (d *DB) NextSeq() int64 {
 // Defaults for every setting (documented in docs/OPERATIONS.md).
 var Defaults = map[string]string{
 	"default_profile":                "P1",
+	"placement_mode":                 "balance", // balance | fill-first | project
 	"auto_spare":                     "true",
 	"skip_degraded_for_new_writes":   "true",
 	"rebuild_rate_business_pct":      "50",
