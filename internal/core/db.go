@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -49,6 +50,7 @@ CREATE INDEX IF NOT EXISTS idx_tags_tag ON file_tags(tag);
 CREATE VIRTUAL TABLE IF NOT EXISTS files_fts USING fts5(name, tags, description, content, project, device, tokenize='unicode61 remove_diacritics 2');
 CREATE TABLE IF NOT EXISTS trgm(tri TEXT, rid INTEGER);
 CREATE INDEX IF NOT EXISTS idx_trgm ON trgm(tri);
+CREATE INDEX IF NOT EXISTS idx_trgm_rid ON trgm(rid);
 CREATE TABLE IF NOT EXISTS policies(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, priority INTEGER DEFAULT 100, project TEXT DEFAULT '', doctype TEXT DEFAULT '', tag TEXT DEFAULT '', ext TEXT DEFAULT '', endpoint TEXT DEFAULT '', profile TEXT DEFAULT 'P1', encrypt INTEGER DEFAULT 0, template TEXT DEFAULT '', enabled INTEGER DEFAULT 1);
 CREATE TABLE IF NOT EXISTS templates(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, pattern TEXT, is_default INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS folders(path TEXT PRIMARY KEY, created INTEGER, created_by TEXT);
@@ -80,6 +82,9 @@ type DB struct {
 	*sql.DB
 	Path string
 	PG   bool
+
+	qc        *qcache
+	cacheOnce sync.Once
 }
 
 // OpenDB opens the catalog. A value starting with postgres:// or postgresql:// selects

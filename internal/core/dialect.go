@@ -38,7 +38,7 @@ var (
 	reInstr        = reWord("instr")
 	reRowid        = reWord("rowid")
 	reGroupConcat  = regexp.MustCompile(`(?i)group_concat\(([^)]*)\)`)
-	reUserWord     = regexp.MustCompile(`(?i)\buser\b`)
+	reDateUnix     = regexp.MustCompile(`(?i)date\((\w+),\s*'unixepoch'\)`)
 )
 
 // toPG translates one SQLite-style statement to PostgreSQL.
@@ -65,6 +65,7 @@ func toPG(q string) string {
 	q = reNocaseEq.ReplaceAllString(q, "lower($1)=lower(?)")
 	q = reNocaseOrd.ReplaceAllString(q, "lower($1)")
 	q = reLike.ReplaceAllString(q, "ILIKE")
+	q = reDateUnix.ReplaceAllString(q, "to_char(to_timestamp($1) AT TIME ZONE 'UTC','YYYY-MM-DD')")
 	q = reInstr.ReplaceAllString(q, "strpos")
 	q = reRowid.ReplaceAllString(q, "rid")
 	q = reGroupConcat.ReplaceAllString(q, "string_agg(($1)::text,',')")
@@ -128,6 +129,7 @@ func (d *DB) pgExec(e execer, q string, args []any) (sql.Result, error) {
 }
 
 func (d *DB) Exec(q string, args ...any) (sql.Result, error) {
+	defer d.noteWrite(q)
 	if d.PG {
 		return d.pgExec(d.DB, q, args)
 	}
@@ -149,7 +151,18 @@ func (d *DB) QueryRow(q string, args ...any) *sql.Row {
 // Tx is a transaction with the same dialect handling as DB.
 type Tx struct {
 	*sql.Tx
-	d *DB
+	d       *DB
+	touched []string
+}
+
+func (t *Tx) Commit() error {
+	err := t.Tx.Commit()
+	if err == nil {
+		for _, q := range t.touched {
+			t.d.noteWrite(q)
+		}
+	}
+	return err
 }
 
 func (d *DB) Begin() (*Tx, error) {
@@ -160,6 +173,9 @@ func (d *DB) Begin() (*Tx, error) {
 	return &Tx{Tx: t, d: d}, nil
 }
 func (t *Tx) Exec(q string, args ...any) (sql.Result, error) {
+	if len(t.touched) < 64 {
+		t.touched = append(t.touched, q)
+	}
 	if t.d.PG {
 		return t.d.pgExec(t.Tx, q, args)
 	}
@@ -207,7 +223,6 @@ CREATE INDEX IF NOT EXISTS idx_files_project_upload ON files(project, upload_ts 
 CREATE INDEX IF NOT EXISTS idx_files_plainsha ON files(plain_sha256);
 CREATE INDEX IF NOT EXISTS idx_tags_file ON file_tags(file_id);
 CREATE INDEX IF NOT EXISTS idx_copies_file ON file_copies(file_id);
-CREATE INDEX IF NOT EXISTS idx_trgm_rid ON trgm(rid);
 `
 	return s
 }

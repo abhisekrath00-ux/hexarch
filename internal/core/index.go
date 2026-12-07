@@ -44,23 +44,39 @@ func (a *App) indexFile(rid int64, f *FileRec, content string, plain bool) {
 	if !plain || !textExts[f.Ext] || !utf8.ValidString(content) {
 		content = ""
 	}
-	if a.DB.PG {
-		if len(content) > 400000 {
-			content = content[:400000]
-		}
-		a.DB.Exec(`INSERT INTO files_fts(rid,doc) VALUES(?, setweight(to_tsvector('simple',?),'A') || setweight(to_tsvector('simple',?),'B') || setweight(to_tsvector('simple',?),'C') || to_tsvector('simple',?))
-			ON CONFLICT (rid) DO UPDATE SET doc=excluded.doc`, rid, f.Name+" "+f.OrigName, strings.Join(f.Tags, " "), f.Description+" "+f.Project+" "+f.Device, content)
-	} else {
-		a.DB.Exec(`DELETE FROM files_fts WHERE rowid=?`, rid)
-		a.DB.Exec(`INSERT INTO files_fts(rowid,name,tags,description,content,project,device) VALUES(?,?,?,?,?,?,?)`, rid, f.Name+" "+f.OrigName, strings.Join(f.Tags, " "), f.Description, content, f.Project, f.Device)
-	}
-	a.DB.Exec(`DELETE FROM trgm WHERE rid=?`, rid)
 	tx, err := a.DB.Begin()
 	if err != nil {
 		return
 	}
-	for _, t := range trigrams(strings.TrimSuffix(f.Name, filepath.Ext(f.Name)) + " " + strings.Join(f.Tags, " ")) {
-		tx.Exec(`INSERT INTO trgm(tri,rid) VALUES(?,?)`, t, rid)
+	if a.DB.PG {
+		if len(content) > 400000 {
+			content = content[:400000]
+		}
+		tx.Exec(`INSERT INTO files_fts(rid,doc) VALUES(?, setweight(to_tsvector('simple',?),'A') || setweight(to_tsvector('simple',?),'B') || setweight(to_tsvector('simple',?),'C') || to_tsvector('simple',?))
+			ON CONFLICT (rid) DO UPDATE SET doc=excluded.doc`, rid, f.Name+" "+f.OrigName, strings.Join(f.Tags, " "), f.Description+" "+f.Project+" "+f.Device, content)
+	} else {
+		tx.Exec(`DELETE FROM files_fts WHERE rowid=?`, rid)
+		tx.Exec(`INSERT INTO files_fts(rowid,name,tags,description,content,project,device) VALUES(?,?,?,?,?,?,?)`, rid, f.Name+" "+f.OrigName, strings.Join(f.Tags, " "), f.Description, content, f.Project, f.Device)
+	}
+	tx.Exec(`DELETE FROM trgm WHERE rid=?`, rid)
+	tris := trigrams(strings.TrimSuffix(f.Name, filepath.Ext(f.Name)) + " " + strings.Join(f.Tags, " "))
+	for len(tris) > 0 {
+		n := len(tris)
+		if n > 200 {
+			n = 200
+		}
+		var sb strings.Builder
+		args := make([]any, 0, n*2)
+		sb.WriteString(`INSERT INTO trgm(tri,rid) VALUES `)
+		for k, t := range tris[:n] {
+			if k > 0 {
+				sb.WriteByte(',')
+			}
+			sb.WriteString("(?,?)")
+			args = append(args, t, rid)
+		}
+		tx.Exec(sb.String(), args...)
+		tris = tris[n:]
 	}
 	tx.Commit()
 }

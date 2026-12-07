@@ -487,9 +487,40 @@ func (a *App) Search(u *User, q SearchQuery) (*SearchResult, error) {
 	}
 	w := strings.Join(where, " AND ")
 	res := &SearchResult{Fuzzy: fuzzy, Facets: map[string]map[string]int{}}
-	if err := a.DB.QueryRow("SELECT count(*) FROM files f"+join+" WHERE "+w, args...).Scan(&res.Total); err != nil {
-		return nil, err
+	type aggR struct {
+		total  int
+		facets map[string]map[string]int
 	}
+	ckey := fmt.Sprint("search|", join, "|", w, "|", args)
+	agg := a.DB.Cached(ckey, 10*time.Second, []string{"files", "file_tags", "file_copies", "files_fts", "trgm"}, func() any {
+		r := &aggR{facets: map[string]map[string]int{}}
+		if err := a.DB.QueryRow("SELECT count(*) FROM files f"+join+" WHERE "+w, args...).Scan(&r.total); err != nil {
+			r.total = -1
+			return r
+		}
+		for _, col := range []string{"doctype", "project", "device"} {
+			m := map[string]int{}
+			fr, err := a.DB.Query("SELECT f."+col+", count(*) FROM files f"+join+" WHERE "+w+" GROUP BY 1 ORDER BY 2 DESC LIMIT 12", args...)
+			if err == nil {
+				for fr.Next() {
+					var k string
+					var n int
+					fr.Scan(&k, &n)
+					if k != "" {
+						m[k] = n
+					}
+				}
+				fr.Close()
+			}
+			r.facets[col] = m
+		}
+		return r
+	}).(*aggR)
+	if agg.total < 0 {
+		return nil, errors.New("search failed")
+	}
+	res.Total = agg.total
+	res.Facets = agg.facets
 	cols := prefixCols("f.", fileCols)
 	rows, err := a.DB.Query("SELECT "+cols+" FROM files f"+join+" WHERE "+w+" ORDER BY "+order+" LIMIT ? OFFSET ?", append(append([]any{}, args...), q.Limit, q.Offset)...)
 	if err != nil {
@@ -501,22 +532,6 @@ func (a *App) Search(u *User, q SearchQuery) (*SearchResult, error) {
 		}
 	}
 	rows.Close()
-	for _, col := range []string{"doctype", "project", "device"} {
-		m := map[string]int{}
-		fr, err := a.DB.Query("SELECT f."+col+", count(*) FROM files f"+join+" WHERE "+w+" GROUP BY 1 ORDER BY 2 DESC LIMIT 12", args...)
-		if err == nil {
-			for fr.Next() {
-				var k string
-				var n int
-				fr.Scan(&k, &n)
-				if k != "" {
-					m[k] = n
-				}
-			}
-			fr.Close()
-		}
-		res.Facets[col] = m
-	}
 	if strings.TrimSpace(q.Q) != "" {
 		a.DB.Exec(`INSERT INTO recent_searches(user_id,q,ts) VALUES(?,?,?)`, u.ID, q.Q, now())
 	}

@@ -288,9 +288,6 @@ func (s *Server) summary(c *Ctx) {
 	a := s.App
 	disks := a.ListDisks(false)
 	sets := a.ListSets()
-	var files, bytes, trash int64
-	a.DB.QueryRow(`SELECT count(*), coalesce(sum(plain_size),0) FROM files WHERE is_current=1 AND deleted=0`).Scan(&files, &bytes)
-	a.DB.QueryRow(`SELECT count(*) FROM files WHERE deleted=1`).Scan(&trash)
 	alerts := a.ListAlerts("open", 200)
 	lv := map[string]int{}
 	for _, al := range alerts {
@@ -300,26 +297,35 @@ func (s *Server) summary(c *Ctx) {
 	for _, d := range disks {
 		byState[d.State]++
 	}
-	perDay := []map[string]any{}
-	if rows, err := a.DB.Query(`SELECT date(upload_ts,'unixepoch') d, count(*), coalesce(sum(plain_size),0) FROM files WHERE upload_ts > ? GROUP BY d ORDER BY d`, time.Now().Add(-30*24*time.Hour).Unix()); err == nil {
-		for rows.Next() {
-			var d string
-			var n, b int64
-			rows.Scan(&d, &n, &b)
-			perDay = append(perDay, map[string]any{"day": d, "files": n, "bytes": b})
-		}
-		rows.Close()
+	type aggT struct {
+		files, bytes, trash int64
+		perDay, types       []map[string]any
 	}
-	types := []map[string]any{}
-	if rows, err := a.DB.Query(`SELECT doctype, count(*), coalesce(sum(plain_size),0) FROM files WHERE is_current=1 AND deleted=0 GROUP BY doctype ORDER BY 3 DESC LIMIT 12`); err == nil {
-		for rows.Next() {
-			var d string
-			var n, b int64
-			rows.Scan(&d, &n, &b)
-			types = append(types, map[string]any{"doctype": d, "files": n, "bytes": b})
+	ag := a.DB.Cached("summary.agg", 5*time.Second, []string{"files"}, func() any {
+		r := &aggT{perDay: []map[string]any{}, types: []map[string]any{}}
+		a.DB.QueryRow(`SELECT count(*), coalesce(sum(plain_size),0) FROM files WHERE is_current=1 AND deleted=0`).Scan(&r.files, &r.bytes)
+		a.DB.QueryRow(`SELECT count(*) FROM files WHERE deleted=1`).Scan(&r.trash)
+		if rows, err := a.DB.Query(`SELECT date(upload_ts,'unixepoch') d, count(*), coalesce(sum(plain_size),0) FROM files WHERE upload_ts > ? GROUP BY d ORDER BY d`, time.Now().Add(-30*24*time.Hour).Unix()); err == nil {
+			for rows.Next() {
+				var d string
+				var n, b int64
+				rows.Scan(&d, &n, &b)
+				r.perDay = append(r.perDay, map[string]any{"day": d, "files": n, "bytes": b})
+			}
+			rows.Close()
 		}
-		rows.Close()
-	}
+		if rows, err := a.DB.Query(`SELECT doctype, count(*), coalesce(sum(plain_size),0) FROM files WHERE is_current=1 AND deleted=0 GROUP BY doctype ORDER BY 3 DESC LIMIT 12`); err == nil {
+			for rows.Next() {
+				var d string
+				var n, b int64
+				rows.Scan(&d, &n, &b)
+				r.types = append(r.types, map[string]any{"doctype": d, "files": n, "bytes": b})
+			}
+			rows.Close()
+		}
+		return r
+	}).(*aggT)
+	files, bytes, trash, perDay, types := ag.files, ag.bytes, ag.trash, ag.perDay, ag.types
 	worst := "OK"
 	for _, st := range sets {
 		if st.Level == "CRITICAL" {

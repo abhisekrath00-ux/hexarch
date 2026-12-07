@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 var profileCopies = map[string]int{"P0": 1, "P1": 2, "P2": 3}
@@ -102,8 +103,13 @@ func (a *App) fillSet(s *SetRec) {
 	if minSize > 0 {
 		s.SizeBytes = minSize
 	}
-	a.DB.QueryRow(`SELECT count(*), COALESCE(sum(size),0) FROM files WHERE set_id=? AND deleted=0`, s.SetID).Scan(&s.Files, &s.Bytes)
-	a.DB.QueryRow(`SELECT count(*) FROM file_copies fc JOIN files f ON f.id=fc.file_id WHERE f.set_id=? AND fc.state!='ok' AND f.deleted=0`, s.SetID).Scan(&s.Pending)
+	st := a.DB.Cached("set.stats."+s.SetID, 5*time.Second, []string{"files", "file_copies"}, func() any {
+		var r [3]int64
+		a.DB.QueryRow(`SELECT count(*), COALESCE(sum(size),0) FROM files WHERE set_id=? AND deleted=0`, s.SetID).Scan(&r[0], &r[1])
+		a.DB.QueryRow(`SELECT count(*) FROM file_copies fc JOIN files f ON f.id=fc.file_id WHERE f.set_id=? AND fc.state!='ok' AND f.deleted=0`, s.SetID).Scan(&r[2])
+		return r
+	}).([3]int64)
+	s.Files, s.Bytes, s.Pending = st[0], st[1], st[2]
 	switch s.State {
 	case "HEALTHY", "RESYNC":
 		s.Level = "OK"
