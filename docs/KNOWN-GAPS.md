@@ -11,13 +11,15 @@ This list is the honest state at v1.2.0. "Untested" means the code exists and it
 - Real NTP clients against the built-in NTP server; chrony and Windows Time integration.
 - systemd service, Windows service, apt/dnf installs.
 - Mail (SMTP), SNMP traps and syslog delivery to real receivers.
-- The 200 Mbps sustained ingest target on real disks (a benchmark command is planned; see TRACEABILITY.md).
+- The 200 Mbps sustained ingest target on real disks. `hexarch bench -dir A,B,C` exists; it has not been run on the real array yet.
 
 ## Design limits
 - No automatic standby takeover. The move is manual by design. There is no catalog streaming to the standby: the standby rebuilds from manifests or restores a snapshot.
 - Redfish or IPMI fencing is a command hook you supply.
 - BitLocker: key escrow only.
-- Proxies (thumbnails) are generated for images the Go standard library can decode (JPEG, PNG, GIF). Video and audio proxies need ffmpeg and are not built in this release.
+- Image thumbnails cover JPEG, PNG and GIF. RAW, HEIC, TIFF, DICOM, CAD, 3D and GIS files are stored and classified but have no in-browser preview. Video and audio previews need ffmpeg and a browser that plays H.264/AAC. Text is searchable for plain text, code, CSV, Office, OpenDocument and PDF only (PDF needs pdftotext).
+- Encrypted files get no preview and no text index (by design).
+- Deletion approval cannot be skipped. With a single super admin, that person approves their own request (still three steps); with two or more, the requester cannot approve. Automatic purge of the recycle bin is off unless setting trash_auto_purge is true.
 - Content search extracts text from txt/csv/json/xml/html, docx/xlsx/pptx/odt/ods/odp and PDF (PDF needs `pdftotext`). Scanned images are not OCRed.
 - OpenSearch is updated on ingest and edit. Deleting or restoring a file is corrected on the next reindex, but search results are always re-checked against the catalog so deleted files do not show.
 - Single catalog database server. PostgreSQL replication is the operator's job.

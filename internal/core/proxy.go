@@ -299,7 +299,7 @@ func (a *App) ProxyStatusNow() ProxyStatus {
 }
 
 func (a *App) proxyCandidates() []*FileRec {
-	rows, err := a.DB.Query(`SELECT id FROM files WHERE doctype IN ('Video','Audio') AND enc=? AND deleted=? AND is_current=?`, false, false, true)
+	rows, err := a.DB.Query(`SELECT id FROM files WHERE doctype IN ('Video','Audio') AND enc=0 AND deleted=0 AND is_current=1`)
 	if err != nil {
 		return nil
 	}

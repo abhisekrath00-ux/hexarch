@@ -206,3 +206,8 @@ curl -sk -H "Authorization: Bearer $TOKEN" 'https://HOST:8443/api/v1/search?q=sc
 | GET/PUT | `/api/v1/network`, `/network/validate`, `/network/apply`, `/network/confirm`, `/time`, `/time/chrony`, `/host`, `/logs`, `/logs/histogram`, `/metrics/history`, `/metrics` | admin | Network, time, logs, metrics |
 
 `/api/v1/search` responses now include `engine` and, with OpenSearch, `highlights`. The complete live list is `/api/v1/openapi.json`.
+
+## 1.3.0 additions
+- `GET /files/{id}/proxy` (Range supported), `GET /files/{id}/poster`, `GET /files/{id}/proxy-info`, `POST /files/{id}/proxy[?wait=1]`, `GET /proxies/status`, `POST /proxies/backfill` (admin), `GET /formats`. See FORMATS.md.
+- Deletion: `DELETE /files/{id}` now returns 409. Use `POST /files/{id}/delete-request`, `GET /delete-requests[?state=]`, `POST /delete-requests/{id}/approve`, `/execute`, `/close`, and `POST /trash/purge` with `{password, confirm}`. See DELETION.md.
+- CLI: `hexarch bench -dir A,B,C [-size MB] [-files N] [-threads N] [-target-mbps 200]`.

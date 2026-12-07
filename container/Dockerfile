@@ -1,5 +1,5 @@
 # HexArch container image. Build from the repository root:
-#   docker build -f container/Dockerfile -t hexarch:1.2.0 .
+#   docker build -f container/Dockerfile -t hexarch:1.3.0 .
 FROM golang:1.26-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -9,7 +9,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/hexarch ./cmd/hexa
 
 FROM debian:bookworm-slim
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates smartmontools sg3-utils tini postgresql-client libcap2-bin poppler-utils \
+ && apt-get install -y --no-install-recommends ca-certificates smartmontools sg3-utils tini postgresql-client libcap2-bin poppler-utils ffmpeg \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system --gid 10001 hexarch \
  && useradd --system --uid 10001 --gid hexarch --home /var/lib/hexarch --shell /usr/sbin/nologin hexarch \

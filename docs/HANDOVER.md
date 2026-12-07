@@ -32,3 +32,9 @@ Other references: [API.md](API.md) and the live OpenAPI at `/api/v1/openapi.json
 - Files on disk are plain folders and plain files (or ciphertext when encryption is on). No proprietary container. Keep it that way: it is the Windows-readable promise.
 - Every state-changing route writes an audit record. Do not add a route without one.
 - Every new setting needs a default in `db.go` and a line in OPERATIONS.md.
+
+
+## Added in 1.3.0
+- [FORMATS.md](FORMATS.md): file type support, previews, viewer.
+- [DELETION.md](DELETION.md): three-step deletion, recycle bin purge gate, audit actions.
+- Code: `internal/core/proxy.go` (ffmpeg previews), `formats.go` (classes, sniffing, matrix), `delreq.go` (deletion workflow), `cmd/hexarch/bench.go` (throughput check). Tests: `proxy_test.go`, `formats_test.go`, `internal/api/delete_test.go`.

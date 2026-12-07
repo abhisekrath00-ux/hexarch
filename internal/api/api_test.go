@@ -209,7 +209,7 @@ func TestAPIEndToEnd(t *testing.T) {
 		}
 	}
 	bob.must(200, "GET", "/api/v1/files/"+id, nil)
-	bob.must(403, "DELETE", "/api/v1/files/"+id, nil)
+	bob.must(403, "POST", "/api/v1/files/"+id+"/delete-request", map[string]any{"reason": "read-only user tries"})
 
 	// API token
 	tk := c.must(200, "POST", "/api/v1/me/tokens", map[string]any{"name": "ci"})["token"].(string)

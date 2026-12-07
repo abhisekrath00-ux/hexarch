@@ -85,3 +85,7 @@ svg text{fill:var(--mut);font-size:10px}
 .empty{padding:28px;text-align:center;color:var(--mut)}
 @media(max-width:860px){.shell{grid-template-columns:1fr}.side{position:static;height:auto}.nav{flex-direction:row;flex-wrap:wrap}.main{padding:14px}}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:16px}
+
+.modal.wide .card{width:min(1040px,96vw)}
+.viewer{min-height:120px}
+textarea{background:var(--inp);color:var(--tx);border:1px solid var(--card-b);border-radius:8px;padding:8px;font:inherit}

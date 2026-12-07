@@ -13,11 +13,11 @@ Status: DONE = built and covered by automated tests in the build sandbox (SQLite
 | 6.4.5 | Versioning and restore | DONE | |
 | 6.4.6 | Duplicate detection | DONE | |
 | 6.4.7 | Periodic integrity check | DONE | scrub jobs, hash verify |
-| 6.5.1 | 200 Mbps | PARTIAL | Loopback load test only. No benchmark command and no real disk or network measurement yet |
+| 6.5.1 | 200 Mbps | DONE-U | `hexarch bench` measures raw disks, SHA-256 speed and the full archive pipeline against a target (default 200 Mbps). Run in the sandbox on a RAM-backed folder only; real disks and network are unmeasured until it is run on the server |
 | 6.5.2 | Health monitoring, alerts, over-temperature shutdown | DONE-U | Host CPU, memory, temperature; shutdown after 3 hot readings. Real sensors and SMART untested |
 | 6.5.3 | Scheduled backup to local or external drive | DONE | Incremental, SHA-256 verified, catalog snapshot, verify and restore. Tested on folders; real external drive untested |
 | 6.5.3 | Disaster recovery mechanism and document | DONE | Manual JBOD move, catalog rebuild tested. DR.md |
-| 6.6.1 | Proxy generation | PARTIAL | Image thumbnails (JPEG, PNG, GIF). Video and audio proxies NOT BUILT |
+| 6.6.1 | Proxy generation | DONE | Image thumbnails (JPEG, PNG, GIF); video 480p H.264 MP4 plus poster; audio AAC M4A plus waveform; ffmpeg needed (in the container image). Tested with real ffmpeg. Encrypted files get no proxy |
 | 6.6.2 | FTP module (secure transfer on LAN) | DONE | SFTP and FTPS tested. Plain FTP exists, off by default, double gated, tested |
 | 6.6.3 | Unique drive IDs | DONE | |
 | 6.6.4 | Folder structure preserved | DONE | |
@@ -46,3 +46,11 @@ Status: DONE = built and covered by automated tests in the build sandbox (SQLite
 | Production-grade backend, easy diagnosis | DONE | /ready, support bundle, config-check, config validation at start |
 | Handover documentation | DONE | HANDOVER.md index |
 | SMB, NFS, WebDAV | NOT BUILT | Not in the RFP |
+
+
+## Added in 1.3.0
+| Item | Status | Notes |
+|---|---|---|
+| In-browser viewer | DONE (browser run in sandbox) | Video and audio with seeking, images, PDF, text and code, download original. Checked in headless Chrome |
+| Universal file support | DONE | Any bytes under any name are stored. 380+ known extensions, content sniffing for unknown ones, class Other for the rest. Matrix at GET /formats |
+| Deletion control | DONE | Request, super admin approval with password, typed confirmation with password. Purge is gated the same way. Audited. See DELETION.md |

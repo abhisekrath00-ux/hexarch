@@ -14,7 +14,7 @@ Search page. Type words from the name, tags, description or (for documents) the 
 Click a file to see its details, versions and where its copies are. Download sends the whole file, or only the part you ask for if your tool requests a byte range. Select several files and use Download as ZIP.
 
 ## Versions, duplicates and trash
-Uploading a file with the same name makes a new version; older versions stay and can be restored. Duplicates (same content) are flagged. Deleted files go to Trash and can be restored until the administrator's retention period ends.
+Uploading a file with the same name makes a new version; older versions stay and can be restored. Duplicates (same content) are flagged. Deleting is a three-step process (request with a reason, super admin approval, final confirmation); deleted files go to the recycle bin and can be restored until a super admin empties it. See DELETION.md. Click View on any file to play video or audio, look at an image, or read a PDF or text file before you download it.
 
 ## Your account
 Change your password on your profile. Ask the administrator for an API key if you want a script to use the archive (see INTEGRATIONS.md and the Python SDK).
