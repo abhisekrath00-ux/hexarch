@@ -29,3 +29,4 @@ This list is the honest state at v1.2.0. "Untested" means the code exists and it
 - No load or soak test on 84 disks.
 - No penetration test. See SECURITY.md for what was reviewed.
 - A file must fit on one set (no striping across sets). SFTP and FTPS uploads do not resume after a disconnect. A real 1 TB file on real disks is untested. See LARGE-FILES.md.
+- Moving to the next set during a write needs a re-readable source (staged or spooled). A live FTPS or single-request stream that hits a full set stops and must be resent. A file larger than every set is refused; it is not split across sets.

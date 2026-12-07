@@ -22,6 +22,16 @@ HexArch has no file size limit. A 1 TB file can be uploaded, mirrored on 2 or 3 
 Staging space: a resumable upload needs the file size free on the staging disk (plus 1 GB reserve), then the final copies need the file size on each disk of the set. HexArch checks both before accepting the upload and answers `507 not enough space`. Streamed uploads (single request, FTPS) need no staging.
 Staging folder: setting `staging_dir`, otherwise `_ARCHIVE/staging` on the online disk with most free space, otherwise `<data>/staging`. Abandoned uploads are deleted after `upload_expire_hours` (default 72).
 
+## When a set is full: moving to the next set
+HexArch places each file on one set (the set of the right protection profile with room, per the placement mode). If that set cannot take the file:
+1. Before writing: sets without room are skipped and the next healthy set of the same profile is used. The user sees a notice such as "Not enough space in P01 (Survey A) (30 MB free) for this 100 MB file, so it is stored on set P02 (Survey B) instead." It is also an INFO alert and an audit entry (`upload.set_full`).
+2. During the write: if a set runs out of space part way, the partial copies are removed and the file restarts on the next set. This works when the source can be re-read: web chunked uploads (staged), SFTP (spooled) and the API resumable flow. A pure live stream (single-request upload, FTPS) cannot be re-read: it fails with "not enough space ... send again", and the resend goes to a set with room. FTPS clients that send ALLO get the right set up front.
+3. If no set can fit it: refused with 507, an alert and an audit entry (`upload.refused`). Nothing is written.
+Only sets of the same profile are used, so a P2 (3 copy) project never lands on a P1 (2 copy) set because of space. A full disk is never marked failed.
+
+### A file larger than any single set
+A file is stored whole on one set and is not split across sets. If it is larger than the free space of every set (the smallest disk of the set decides), it is refused with the message above. Options: add a set built from larger disks, free space, or split the file before upload (for example `split -b 500G` and join after download). Splitting one file across sets automatically is not built.
+
 ## Disk full
 - Before writing: refused with 507 and a clear message.
 - During writing: the partial copies are removed, the catalog is not changed, a staged upload keeps its bytes so you can free space and call complete again.

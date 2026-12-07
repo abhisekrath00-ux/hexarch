@@ -188,6 +188,8 @@ PAGE.files = async el => {
     const mp = $('#mp', el); if (mp) mp.onclick = guard(async () => { const n = $('#np', el).value.trim(); if (n) { await POST('/folders', { path: n }); path = S.path = n; load() } });
     const nf = $('#nf', el); if (nf) nf.onclick = guard(async () => { const n = prompt('Folder name:'); if (n) { await POST('/folders', { path: path + '/' + n }); load() } });
     const dz = $('#dz', el); if (dz) {
+      let noted = false;
+      const addNote = (row, text) => { noted = true; let n = row.nextElementSibling; if (!n || !n.classList.contains('up-note')) { n = document.createElement('div'); n.className = 'up-note'; n.style.cssText = 'margin:2px 0 8px;padding:6px 10px;border-left:3px solid var(--warn,#c98a00);background:rgba(201,138,0,.12);border-radius:4px;font-size:13px'; row.after(n) } n.textContent = 'ℹ ' + text };
       const CHUNK = 32 * 1024 * 1024, BIG = 256 * 1024 * 1024;
       const sleep = ms => new Promise(r => setTimeout(r, ms));
       // Big files go in 32 MB pieces. A dropped connection or a server restart resumes from what the server already has.
@@ -195,7 +197,7 @@ PAGE.files = async el => {
         const h = { 'X-HexArch': '1', 'Content-Type': 'application/json' };
         const s = await fetch('/api/v1/uploads', { method: 'POST', headers: h, body: JSON.stringify({ project, name: f.name, folder, size: f.size }) });
         const sj = await s.json(); if (!s.ok) throw new Error(sj.error);
-        const id = sj.upload_id; let off = 0, fails = 0; const t0 = Date.now();
+        const id = sj.upload_id; let off = 0, fails = 0; const t0 = Date.now(); const note = (sj.notices || []).join(' '); if (note) addNote(row, note);
         while (off < f.size) {
           const end = Math.min(off + CHUNK, f.size);
           try {
@@ -214,9 +216,9 @@ PAGE.files = async el => {
         }
         row.textContent = f.name + ': archiving on all copies, hashing… (large files take a while)';
         const c = await fetch('/api/v1/uploads/' + id + '/complete', { method: 'POST', headers: { 'X-HexArch': '1' } });
-        const cj = await c.json(); if (!c.ok) throw new Error(cj.error + ' (the staged data is kept; press upload again to resume is not needed, retry complete via the API)');
+        const cj = await c.json(); if (!c.ok) throw new Error(cj.error + ' (the staged data is kept, so you can retry complete from the API after freeing space)'); if (cj.notices && cj.notices.length) addNote(row, cj.notices.join(' '));
       };
-      const up = async files => { const out = $('#up', el); const project = parts[0], folder = parts.slice(1).join('/'); for (const f of files) { const row = document.createElement('div'); row.textContent = f.name + ' …'; out.append(row); try { if (f.size > BIG) { await bigUpload(f, project, folder, row) } else { const q = new URLSearchParams({ project, name: f.name, folder }); const r = await fetch('/api/v1/files?' + q, { method: 'POST', headers: { 'X-HexArch': '1' }, body: f }); const j = await r.json(); if (!r.ok) throw new Error(j.error) } row.textContent = 'Uploaded ' + f.name + ' (' + fmtB(f.size) + ')' } catch (e) { row.textContent = 'Failed: ' + f.name + ': ' + e.message; row.style.color = 'var(--crit)' } } setTimeout(load, 800) };
+      const up = async files => { const out = $('#up', el); const project = parts[0], folder = parts.slice(1).join('/'); for (const f of files) { const row = document.createElement('div'); row.textContent = f.name + ' …'; out.append(row); try { if (f.size > BIG) { await bigUpload(f, project, folder, row) } else { const q = new URLSearchParams({ project, name: f.name, folder }); const r = await fetch('/api/v1/files?' + q, { method: 'POST', headers: { 'X-HexArch': '1' }, body: f }); const j = await r.json(); if (!r.ok) throw new Error(j.error); if (j.notices && j.notices.length) addNote(row, j.notices.join(' ')) } row.textContent = 'Uploaded ' + f.name + ' (' + fmtB(f.size) + ')' } catch (e) { row.textContent = 'Failed: ' + f.name + ': ' + e.message; row.style.color = 'var(--crit)' } } setTimeout(load, noted ? 20000 : 800) };
       dz.ondragover = e => { e.preventDefault(); dz.classList.add('hot') }; dz.ondragleave = () => dz.classList.remove('hot'); dz.ondrop = e => { e.preventDefault(); dz.classList.remove('hot'); up([...e.dataTransfer.files]) }; $('#fi', el).onchange = e => up([...e.target.files]);
     }
   }

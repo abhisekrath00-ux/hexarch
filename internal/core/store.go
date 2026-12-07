@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/hexmon/hexarch/internal/crypto"
@@ -60,6 +61,7 @@ type FileRec struct {
 	Source      string            `json:"source"`
 	State       string            `json:"state"`
 	Unchanged   bool              `json:"unchanged,omitempty"`
+	Notices     []string          `json:"notices,omitempty"`
 	Copies      []CopyRec         `json:"copies,omitempty"`
 }
 
@@ -144,6 +146,9 @@ type PutReq struct {
 }
 
 // fanout writes identical bytes to all members in parallel at chunk granularity.
+// writeFault is a test hook that can make a disk report "no space" part way through a write.
+var writeFault func(diskID string, n int64) error
+
 type fanoutMember struct {
 	disk *DiskRec
 	f    *os.File
@@ -179,14 +184,28 @@ func (fo *fanout) Write(p []byte) (int, error) {
 		wg.Add(1)
 		go func(m *fanoutMember) {
 			defer wg.Done()
-			if _, err := m.f.Write(p); err != nil {
+			var werr error
+			if writeFault != nil {
+				werr = writeFault(m.disk.DiskID, int64(len(p)))
+			}
+			if werr == nil {
+				_, werr = m.f.Write(p)
+			}
+			if err := werr; err != nil {
 				m.err = err
-				fo.app.diskIOError(m.disk.DiskID, err)
+				if !isNoSpace(err) { // a full disk is not a failing disk
+					fo.app.diskIOError(m.disk.DiskID, err)
+				}
 			}
 		}(m)
 	}
 	wg.Wait()
 	if fo.alive() < fo.need {
+		for _, m := range fo.ms {
+			if isNoSpace(m.err) {
+				return 0, fmt.Errorf("no space left on %s: %w", m.disk.DiskID, m.err)
+			}
+		}
 		return 0, fmt.Errorf("only %d of the required %d copies are writable", fo.alive(), fo.need)
 	}
 	return len(p), nil
@@ -210,6 +229,11 @@ func (c *captureWriter) Write(p []byte) (int, error) {
 
 // pickSet chooses the set a new file goes to: right profile, healthy, most free space.
 func (a *App) pickSet(profile string, need int64, prefer, project string) (*SetRec, error) {
+	return a.pickSetEx(profile, need, prefer, project, nil)
+}
+
+// pickSetEx is pickSet that also skips the sets in excl (sets that filled up during this write).
+func (a *App) pickSetEx(profile string, need int64, prefer, project string, excl map[string]bool) (*SetRec, error) {
 	skip := a.DB.SettingBool("skip_degraded_for_new_writes")
 	fill := a.DB.SettingInt("fill_limit_pct")
 	var best *SetRec
@@ -245,6 +269,9 @@ func (a *App) pickSet(profile string, need int64, prefer, project string) (*SetR
 		return x.FreeBytes > y.FreeBytes
 	}
 	consider := func(s *SetRec, allowDegraded bool) {
+		if excl[s.SetID] {
+			return
+		}
 		if s.Service && s.Healthy < s.Copies {
 			return
 		}
@@ -280,7 +307,7 @@ func (a *App) pickSet(profile string, need int64, prefer, project string) (*SetR
 	sets := a.ListSets()
 	if prefer != "" {
 		for _, s := range sets {
-			if s.SetID == prefer && (s.State == "HEALTHY" || s.State == "RESYNC") {
+			if s.SetID == prefer && !excl[s.SetID] && (s.State == "HEALTHY" || s.State == "RESYNC") {
 				if s.FreeBytes >= need+(1<<20) {
 					return s, nil
 				}
@@ -300,9 +327,126 @@ func (a *App) pickSet(profile string, need int64, prefer, project string) (*SetR
 		}
 	}
 	if best == nil {
+		if need > 0 {
+			var most int64
+			room := 0
+			for _, s := range sets {
+				if s.Profile == profile && !excl[s.SetID] && (s.State == "HEALTHY" || s.State == "RESYNC") {
+					room++
+					if s.FreeBytes > most {
+						most = s.FreeBytes
+					}
+				}
+			}
+			if room > 0 {
+				return nil, fmt.Errorf("not enough space on any set: the file needs %s and the set with the most room has %s free. A file is stored whole on one set (it is not split across sets), so add a disk set with larger disks or free up space", HumanBytes(need), HumanBytes(most))
+			}
+		}
 		return nil, ErrNoSet
 	}
 	return best, nil
+}
+
+// setFullError says a set ran out of space while a file was being written to it.
+type setFullError struct {
+	SetID string
+	Err   error
+}
+
+func (e *setFullError) Error() string {
+	return fmt.Sprintf("set %s ran out of space while writing: %v", e.SetID, e.Err)
+}
+func (e *setFullError) Unwrap() error { return e.Err }
+
+func isNoSpace(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, syscall.ENOSPC) {
+		return true
+	}
+	m := strings.ToLower(err.Error())
+	return strings.Contains(m, "no space left") || strings.Contains(m, "not enough space on the disk") || strings.Contains(m, "disk is full") || strings.Contains(m, "no space on device")
+}
+
+// fullSets lists healthy sets of the profile that cannot take need bytes (for the user notice).
+func (a *App) fullSets(profile string, need int64, chosen string) []*SetRec {
+	var out []*SetRec
+	if need <= 0 {
+		return nil
+	}
+	for _, s := range a.ListSets() {
+		if s.Profile == profile && s.SetID != chosen && (s.State == "HEALTHY" || s.State == "RESYNC") && s.FreeBytes < need+(1<<20) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func setName(s *SetRec) string {
+	if s.Label != "" {
+		return s.SetID + " (" + s.Label + ")"
+	}
+	return s.SetID
+}
+
+// Put stores a file. If the chosen set has not enough space (before or during the write)
+// the file goes to the next set of the same profile that has room, with a notice, an
+// alert and an audit entry. A body that can seek (a staged or spooled file) is restarted
+// on the next set; a pure stream cannot be, so it fails clearly and a resend picks another set.
+func (a *App) Put(req PutReq) (*FileRec, error) {
+	excl := map[string]bool{}
+	var notes []string
+	for attempt := 0; ; attempt++ {
+		rec, err := a.putOnce(req, excl, &notes)
+		var sf *setFullError
+		if err == nil {
+			if rec != nil && len(notes) > 0 {
+				rec.Notices = notes
+			}
+			return rec, err
+		}
+		if !errors.As(err, &sf) {
+			return nil, err
+		}
+		excl[sf.SetID] = true
+		seeker, ok := req.Body.(io.Seeker)
+		if !ok || attempt >= 8 {
+			a.Alert("WARNING", "upload.set_full", sf.SetID, fmt.Sprintf("Set %s ran out of space while %s was being written. The upload was stopped because it is a live stream that cannot be restarted. Send it again: it will go to a set with room.", sf.SetID, req.Name), "Add disks or free space.", "setfull."+sf.SetID)
+			a.Audit(req.User, "", "upload.set_full", req.Name, "failed", "set "+sf.SetID+" full during a stream; resend needed")
+			return nil, fmt.Errorf("not enough space: set %s ran out of space while the file was streaming. Send the file again, it will be placed on a set with room", sf.SetID)
+		}
+		if _, e := seeker.Seek(0, io.SeekStart); e != nil {
+			return nil, fmt.Errorf("not enough space on set %s and the upload could not be restarted: %v", sf.SetID, e)
+		}
+		msg := fmt.Sprintf("Not enough space in set %s, moving to the next set.", sf.SetID)
+		notes = append(notes, msg)
+		a.Alert("INFO", "upload.set_full", sf.SetID, fmt.Sprintf("%s File: %s.", msg, req.Name), "", "setfull."+sf.SetID)
+		a.Audit(req.User, "", "upload.set_full", req.Name, "moved", "set "+sf.SetID+" ran out of space during the write; restarted on the next set")
+	}
+}
+
+// PlanPlacement says where a file of size bytes would go and what notice the user should see.
+func (a *App) PlanPlacement(project, name string, size int64) (*SetRec, []string, error) {
+	ext, dt := a.DocType(SafeName(name))
+	profile, _, _, _ := a.Resolve(SafeName(project), dt, ext, "", nil)
+	set, err := a.pickSet(profile, size, "", project)
+	if err != nil {
+		return nil, nil, err
+	}
+	return set, a.spaceNotes(profile, size, set), nil
+}
+
+func (a *App) spaceNotes(profile string, need int64, chosen *SetRec) []string {
+	full := a.fullSets(profile, need, chosen.SetID)
+	if len(full) == 0 {
+		return nil
+	}
+	var names []string
+	for _, s := range full {
+		names = append(names, fmt.Sprintf("%s (%s free)", setName(s), HumanBytes(s.FreeBytes)))
+	}
+	return []string{fmt.Sprintf("Not enough space in %s for this %s file, so it is stored on set %s instead.", strings.Join(names, ", "), HumanBytes(need), setName(chosen))}
 }
 
 func (a *App) requiredAcks(profile string, healthy int) int {
@@ -359,7 +503,7 @@ func shaOf(h hash.Hash) string { return hex.EncodeToString(h.Sum(nil)) }
 
 // Put archives a file: classify, choose set, write all copies in parallel, verify,
 // version, record in the catalog and manifests.
-func (a *App) Put(req PutReq) (*FileRec, error) {
+func (a *App) putOnce(req PutReq, excl map[string]bool, notes *[]string) (*FileRec, error) {
 	if a.IsStandby() {
 		return nil, ErrStandby
 	}
@@ -433,9 +577,20 @@ func (a *App) Put(req PutReq) (*FileRec, error) {
 	if cap := int64(a.DB.SettingInt("max_upload_gb")); cap > 0 && need > cap<<30 {
 		return nil, fmt.Errorf("file is larger than the configured limit of %d GB (setting max_upload_gb; 0 means no limit)", cap)
 	}
-	set, err := a.pickSet(profile, need, prefer, req.Project)
+	set, err := a.pickSetEx(profile, need, prefer, req.Project, excl)
 	if err != nil {
+		if need > 0 && strings.Contains(err.Error(), "not enough space") {
+			a.Alert("WARNING", "upload.no_room", req.Project, fmt.Sprintf("%s (%s) was refused: %v", req.Name, HumanBytes(need), err), "Add disks or free space, or use a larger set.", "noroom."+req.Project)
+			a.Audit(req.User, "", "upload.refused", req.Name, "no_space", err.Error())
+		}
 		return nil, err
+	}
+	if len(excl) == 0 {
+		if n := a.spaceNotes(profile, need, set); len(n) > 0 {
+			*notes = append(*notes, n...)
+			a.Alert("INFO", "upload.set_full", set.SetID, n[0]+" File: "+req.Name+".", "", "setskip."+set.SetID)
+			a.Audit(req.User, "", "upload.set_full", req.Name, "moved", n[0])
+		}
 	}
 	var members []*DiskRec
 	for _, m := range set.Members {
@@ -496,6 +651,9 @@ func (a *App) Put(req PutReq) (*FileRec, error) {
 	}
 	if err != nil {
 		cleanup()
+		if isNoSpace(err) {
+			return nil, &setFullError{SetID: set.SetID, Err: err}
+		}
 		return nil, fmt.Errorf("write failed: %w", err)
 	}
 	storedSHA := shaOf(fo.h)

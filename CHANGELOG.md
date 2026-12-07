@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0
+- Automatic move to the next set when space runs out. If the best set cannot hold the file, HexArch uses the next healthy set of the same profile that can (placement mode and project affinity still apply). If a set fills up during a write, the file restarts on the next set (staged, SFTP-spooled and API-complete uploads). The user sees "Not enough space in set X, moving to the next set" in the web UI (files page and chunked upload), in the API response (`notices`), in the FTPS reply line, in the alerts and in the audit log (`upload.set_full`).
+- If no set can hold the file it is refused with a clear 507 message and an audit entry (`upload.refused`).
+- A full disk is no longer counted as a failing disk.
+- FTPS honours the ALLO size hint when choosing a set.
+
 ## 1.4.0
 - No file size cap. The old (unused) max_upload_gb default of 200 is now 0 = unlimited; an admin may still set one.
 - Resumable uploads survive a server restart (state kept next to the staged bytes), can be aborted (DELETE /uploads/{id}), refuse chunks past the declared size and answer 507 when the disk is full.

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -74,6 +76,15 @@ func (a *App) checkDisk(d *DiskRec) {
 	}
 	os.Remove(probe)
 	total, free, _ := diskUsage(d.MountPath)
+	if v := os.Getenv("HEXARCH_LAB_FAKE_FREE"); v != "" { // lab/demo only: "bay01=50000000,bay02=..." pretends a disk has that much free space
+		for _, kv := range strings.Split(v, ",") {
+			if p := strings.SplitN(kv, "=", 2); len(p) == 2 && filepath.Base(d.MountPath) == p[0] {
+				if n, err := strconv.ParseUint(p[1], 10, 64); err == nil {
+					free, total = n, n*2
+				}
+			}
+		}
+	}
 	a.DB.Exec(`UPDATE disks SET last_seen=?, size_bytes=?, free_bytes=? WHERE disk_id=?`, now(), total, free, d.DiskID)
 	if d.State == "MISSING" {
 		a.diskBack(d)

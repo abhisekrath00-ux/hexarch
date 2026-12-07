@@ -138,13 +138,14 @@ func (s *Server) upload(c *Ctx) {
 // ---- resumable uploads ------------------------------------------------------
 
 type upl struct {
-	ID   string            `json:"upload_id"`
-	Meta map[string]string `json:"meta"`
-	Path string            `json:"-"`
-	Size int64             `json:"size"`
-	Got  int64             `json:"received"`
-	User string            `json:"user"`
-	mu   sync.Mutex
+	ID      string            `json:"upload_id"`
+	Meta    map[string]string `json:"meta"`
+	Path    string            `json:"-"`
+	Size    int64             `json:"size"`
+	Got     int64             `json:"received"`
+	User    string            `json:"user"`
+	Notices []string          `json:"notices,omitempty"`
+	mu      sync.Mutex
 }
 
 var uploadIDRe = regexp.MustCompile(`^up-[0-9]{6,}$`)
@@ -196,12 +197,13 @@ func (s *Server) uploadStart(c *Ctx) {
 		c.fail(507, err)
 		return
 	}
+	_, notices, _ := s.App.PlanPlacement(m["project"], m["name"], size)
 	if err := s.App.CheckStaging(size); err != nil {
 		c.fail(507, err)
 		return
 	}
 	id := fmt.Sprintf("up-%d", time.Now().UnixNano())
-	u := &upl{ID: id, Meta: m, Path: filepath.Join(s.App.StagingDir(), id), User: c.uname(), Size: size}
+	u := &upl{Notices: notices, ID: id, Meta: m, Path: filepath.Join(s.App.StagingDir(), id), User: c.uname(), Size: size}
 	f, err := os.OpenFile(u.Path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
 	if err != nil {
 		c.fail(500, err)

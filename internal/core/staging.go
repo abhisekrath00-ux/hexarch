@@ -88,16 +88,8 @@ func (a *App) CanFit(project, name string, size int64) error {
 	if cap := int64(a.DB.SettingInt("max_upload_gb")); cap > 0 && size > cap<<30 {
 		return fmt.Errorf("file is larger than the configured limit of %d GB (setting max_upload_gb; 0 means no limit)", cap)
 	}
-	ext, dt := a.DocType(SafeName(name))
-	profile, _, _, _ := a.Resolve(SafeName(project), dt, ext, "", nil)
-	if _, err := a.pickSet(profile, size, "", project); err != nil {
-		var best int64
-		for _, s := range a.ListSets() {
-			if s.Profile == profile && s.FreeBytes > best {
-				best = s.FreeBytes
-			}
-		}
-		return fmt.Errorf("not enough space: the file needs %s on each disk of one set and the set with most room has %s free. A file is stored whole on one set, so it must fit on a single disk of that set", HumanBytes(size), HumanBytes(best))
+	if _, _, err := a.PlanPlacement(project, name, size); err != nil {
+		return err
 	}
 	return nil
 }

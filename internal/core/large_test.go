@@ -6,8 +6,10 @@ import (
 	"encoding/hex"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -123,5 +125,111 @@ func TestProxySkippedAboveLimit(t *testing.T) {
 	pi := a.ProxyInfoFor(f)
 	if pi.Ready || !strings.Contains(pi.Reason, "larger than the preview limit") {
 		t.Fatalf("%+v", pi)
+	}
+}
+
+func twoSets(t *testing.T) (*App, *SetRec, *SetRec) {
+	a := newTestApp(t, 4)
+	d := a.ListDisks(false)
+	s1, err := a.CreateSet("P1", []string{d[0].DiskID, d[1].DiskID}, "A", "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s2, err := a.CreateSet("P1", []string{d[2].DiskID, d[3].DiskID}, "B", "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a, s1, s2
+}
+
+func hasAudit(a *App, action string) bool {
+	var n int
+	a.DB.QueryRow(`SELECT count(*) FROM audit WHERE action=?`, action).Scan(&n)
+	return n > 0
+}
+
+// A set that cannot take the file is skipped; the file goes to the next set with a notice.
+func TestMoveToNextSetBeforeWrite(t *testing.T) {
+	a, s1, s2 := twoSets(t)
+	for _, m := range s1.Members {
+		a.DB.Exec(`UPDATE disks SET free_bytes=?, size_bytes=? WHERE disk_id=?`, int64(5<<20), int64(100<<20), m.DiskID)
+	}
+	for _, m := range s2.Members {
+		a.DB.Exec(`UPDATE disks SET free_bytes=?, size_bytes=? WHERE disk_id=?`, int64(50<<20), int64(100<<20), m.DiskID)
+	}
+	data := strings.Repeat("x", 20<<20)
+	f, err := a.Put(PutReq{Project: "P", Name: "a.bin", Body: strings.NewReader(data), User: "admin", Size: int64(len(data))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.SetID != s2.SetID || len(f.Notices) == 0 || !strings.Contains(f.Notices[0], "Not enough space") {
+		t.Fatalf("set %s notices %v", f.SetID, f.Notices)
+	}
+	if !hasAudit(a, "upload.set_full") {
+		t.Fatal("no audit entry")
+	}
+	// nothing fits anywhere: clear refusal
+	_, err = a.Put(PutReq{Project: "P", Name: "b.bin", Body: strings.NewReader("x"), User: "admin", Size: 200 << 20})
+	if err == nil || !strings.Contains(err.Error(), "not enough space on any set") || !strings.Contains(err.Error(), "not split") {
+		t.Fatalf("want clear refusal, got %v", err)
+	}
+	if !hasAudit(a, "upload.refused") {
+		t.Fatal("no refusal audit")
+	}
+}
+
+// A set that fills up during the write: the file restarts on the next set (seekable body).
+func TestMoveToNextSetDuringWrite(t *testing.T) {
+	a, s1, s2 := twoSets(t)
+	for _, m := range s1.Members {
+		a.DB.Exec(`UPDATE disks SET free_bytes=?, size_bytes=? WHERE disk_id=?`, int64(900<<20), int64(1800<<20), m.DiskID)
+	}
+	for _, m := range s2.Members {
+		a.DB.Exec(`UPDATE disks SET free_bytes=?, size_bytes=? WHERE disk_id=?`, int64(100<<20), int64(200<<20), m.DiskID)
+	}
+	full := map[string]bool{}
+	for _, m := range s1.Members {
+		full[m.DiskID] = true
+	}
+	var wrote int64
+	writeFault = func(id string, n int64) error {
+		if full[id] {
+			wrote += n
+			if wrote > 1<<20 {
+				return syscall.ENOSPC
+			}
+		}
+		return nil
+	}
+	defer func() { writeFault = nil }()
+	p := filepath.Join(t.TempDir(), "src.bin")
+	data := []byte(strings.Repeat("y", 4<<20))
+	os.WriteFile(p, data, 0o600)
+	fh, _ := os.Open(p)
+	defer fh.Close()
+	f, err := a.Put(PutReq{Project: "P", Name: "c.bin", Body: fh, User: "admin", Size: int64(len(data))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.SetID != s2.SetID || len(f.Notices) == 0 {
+		t.Fatalf("set %s notices %v", f.SetID, f.Notices)
+	}
+	if got := readAll(t, a, f.ID); got != string(data) {
+		t.Fatal("content differs after moving sets")
+	}
+	// the full disks were not marked failed
+	for _, m := range s1.Members {
+		if dd, _ := a.GetDisk(m.DiskID); dd.State == "FAILED" || dd.State == "SUSPECT" {
+			t.Fatalf("a full disk must not be marked %s", dd.State)
+		}
+	}
+	// a pure stream cannot be restarted: clear error
+	wrote = 0
+	for _, m := range s1.Members {
+		a.DB.Exec(`UPDATE disks SET free_bytes=?, size_bytes=? WHERE disk_id=?`, int64(900<<20), int64(1800<<20), m.DiskID)
+	}
+	_, err = a.Put(PutReq{Project: "P", Name: "d.bin", Body: io.MultiReader(strings.NewReader(string(data))), User: "admin", Size: -1})
+	if err == nil || !strings.Contains(err.Error(), "not enough space") {
+		t.Fatalf("stream: %v", err)
 	}
 }
