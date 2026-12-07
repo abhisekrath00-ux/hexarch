@@ -115,6 +115,7 @@ func (c *Config) Save(path string) error {
 
 // App is the running engine.
 type App struct {
+	px  proxyState
 	Cfg *Config
 	DB  *DB
 	os  osState
@@ -264,6 +265,7 @@ func (a *App) Start() {
 	a.Go(a.timeLoop)
 	a.startLogStore()
 	a.backupLoop()
+	a.Go(a.proxyLoop)
 }
 
 // recoverOnStart clears stale temp files and resumes interrupted jobs.

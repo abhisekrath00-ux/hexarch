@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -349,6 +351,67 @@ func (s *Server) table() []Route {
 		c.W.Header().Set("Cache-Control", "private, max-age=3600")
 		c.W.Write(b)
 	})
+	serveProxy := func(c *Ctx, poster bool) {
+		f, ok := s.fileFor(c, false)
+		if !ok {
+			return
+		}
+		media, post := a.ProxyPaths(f)
+		p := media
+		if poster {
+			p = post
+		}
+		if p == "" || f.Enc {
+			c.fail(404, fmt.Errorf("no proxy for this file"))
+			return
+		}
+		fh, err := os.Open(p)
+		if err != nil {
+			a.QueueProxy(f)
+			c.fail(404, fmt.Errorf("proxy not ready yet (queued)"))
+			return
+		}
+		defer fh.Close()
+		st, _ := fh.Stat()
+		ct := "video/mp4"
+		switch filepath.Ext(p) {
+		case ".m4a":
+			ct = "audio/mp4"
+		case ".jpg":
+			ct = "image/jpeg"
+		case ".png":
+			ct = "image/png"
+		}
+		c.W.Header().Set("Content-Type", ct)
+		c.W.Header().Set("Cache-Control", "private, max-age=3600")
+		http.ServeContent(c.W, c.R, filepath.Base(p), st.ModTime(), fh)
+	}
+	add("GET", "/files/{id}/proxy", Any, "Files", "Preview copy of a video (480p MP4) or audio (AAC M4A) file. Supports Range. 404 while it is still being made.", func(c *Ctx) { serveProxy(c, false) })
+	add("GET", "/files/{id}/poster", Any, "Files", "Poster frame of a video or waveform picture of an audio file.", func(c *Ctx) { serveProxy(c, true) })
+	add("GET", "/files/{id}/proxy-info", Any, "Files", "Whether a preview exists, is queued, or why there is none.", func(c *Ctx) {
+		if f, ok := s.fileFor(c, false); ok {
+			c.ok(a.ProxyInfoFor(f))
+		}
+	})
+	add("POST", "/files/{id}/proxy", Write, "Files", "Queue preview generation for this file (add wait=1 to wait for it).", func(c *Ctx) {
+		f, ok := s.fileFor(c, true)
+		if !ok {
+			return
+		}
+		if c.q("wait") == "1" {
+			if err := a.MakeProxy(c.R.Context(), f); err != nil {
+				c.bad(err)
+				return
+			}
+			c.ok(a.ProxyInfoFor(f))
+			return
+		}
+		a.QueueProxy(f)
+		c.ok(a.ProxyInfoFor(f))
+	}, "wait")
+	add("GET", "/proxies/status", Any, "Files", "Preview generator status: ffmpeg, queue, done, failed, missing.", func(c *Ctx) { c.ok(a.ProxyStatusNow()) })
+	add("POST", "/proxies/backfill", Admin, "Files", "Queue previews for every video and audio file that has none.", func(c *Ctx) { c.ok(map[string]int{"queued": a.BackfillProxies()}) })
+	add("GET", "/formats", Any, "Files", "Support matrix: every known file extension with its class, preview and searchable-text support. Unknown types are stored as class Other.", func(c *Ctx) { c.ok(a.SupportMatrix()) })
 	add("DELETE", "/files/{id}", Write, "Files", "Move to trash (recoverable until retention ends).", func(c *Ctx) {
 		if _, ok := s.fileFor(c, true); !ok {
 			return

@@ -376,6 +376,17 @@ func (a *App) Put(req PutReq) (*FileRec, error) {
 	orig := path.Base(strings.ReplaceAll(req.Name, "\\", "/"))
 	name := SafeName(orig)
 	ext, doctype := a.DocType(name)
+	var sniffMime string
+	if req.Body != nil {
+		br := bufio.NewReaderSize(req.Body, 64*1024)
+		head, _ := br.Peek(512)
+		sd, sm := SniffType(head)
+		sniffMime = sm
+		if doctype == "Other" {
+			doctype = sd
+		}
+		req.Body = br
+	}
 	if req.AcqTime.IsZero() {
 		req.AcqTime = time.Now()
 	}
@@ -640,6 +651,9 @@ func (a *App) Put(req PutReq) (*FileRec, error) {
 		dupOf = dupID
 	}
 	mime := mimeFor(ext)
+	if (mime == "application/octet-stream" || ext == "") && sniffMime != "" {
+		mime = sniffMime
+	}
 	rec := &FileRec{ID: id, Logical: logical, SetID: set.SetID, RelPath: finalRel, Name: path.Base(finalRel), OrigName: orig, Project: req.Project, DocType: doctype, Ext: ext,
 		Size: storedN, PlainSize: plainN, SHA256: storedSHA, PlainSHA: plainSHA, Mime: mime, AcqDate: req.AcqTime.Format("2006-01-02"), UploadTS: time.Now().Unix(), UploadedBy: req.User,
 		Device: req.Device, Point: req.Point, EventNo: req.EventNo, Description: req.Description, Tags: dedupTags(req.Tags), Enc: encrypt, Version: version, Current: true, DupOf: dupOf, Meta: req.Meta, Source: req.Source, State: "OK"}

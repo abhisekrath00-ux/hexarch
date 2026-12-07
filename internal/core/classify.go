@@ -16,7 +16,7 @@ var defaultTypeMap = map[string][]string{
 	"Audio":       {"mp3", "wav", "aac", "flac", "m4a", "wma", "ogg"},
 	"Document":    {"pdf", "docx", "doc", "txt", "rtf", "odt", "md", "log"},
 	"Spreadsheet": {"xlsx", "xls", "csv", "ods"},
-	"Graphic":     {"svg", "psd", "ai", "eps", "dwg", "dxf"},
+	"Graphic":     {"svg", "psd", "ai", "eps"},
 	"Code":        {"py", "c", "cpp", "h", "cs", "java", "js", "ts", "json", "xml", "sql", "sh", "bat", "ps1", "m", "go", "yaml", "yml"},
 	"Compressed":  {"zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz"},
 	"Executable":  {"exe", "bin", "msi", "dll", "iso"},

@@ -105,10 +105,7 @@ func (a *App) reindexMissing() {
 
 // asyncDerive generates a thumbnail for images (proxy) off the ingest path.
 func (a *App) asyncDerive(f *FileRec) {
-	if f.DocType != "Image" || f.Enc || !a.DB.SettingBool("proxy_images") {
-		return
-	}
-	_ = a
+	a.QueueProxy(f)
 }
 
 // ThumbPath returns the cached thumbnail path, generating it from a copy on demand.
