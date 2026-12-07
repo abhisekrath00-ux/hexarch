@@ -58,6 +58,7 @@ type Config struct {
 	PublicHost         string           `json:"public_host"`
 	NoTLS              bool             `json:"no_tls"` // development and tests only
 	Lab                bool             `json:"lab"`
+	Array              ArrayCfg         `json:"array"`
 	BuildGoOS          string           `json:"-"`
 }
 

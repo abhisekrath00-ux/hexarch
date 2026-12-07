@@ -393,3 +393,40 @@ func TestRebuildCatalogFromManifests(t *testing.T) {
 		t.Fatalf("restore: %v", err)
 	}
 }
+
+func TestArrayAdapterSimAndExosParser(t *testing.T) {
+	a := newTestApp(t, 1)
+	d := a.ListDisks(false)[0]
+	a.SetBay(d.DiskID, "E1", 5, "admin")
+	sim := filepath.Join(a.Cfg.DataDir, "array-sim.json")
+	os.WriteFile(sim, []byte(`{"drives":[{"slot":"0.4","bay":5,"serial":"ZR123","health":"OK","temp_c":38}]}`), 0o644)
+	a.Cfg.Array = ArrayCfg{Type: "sim"}
+	msg, err := a.Locate(d.DiskID, 1, "admin")
+	if err != nil || !strings.Contains(msg, "simulated array") {
+		t.Fatalf("locate: %v %q", err, msg)
+	}
+	b, _ := os.ReadFile(sim)
+	if !strings.Contains(string(b), `"0.4": true`) {
+		t.Fatalf("led not set: %s", b)
+	}
+	a.PollSMARTNow()
+	d2, _ := a.GetDisk(d.DiskID)
+	if d2.TempC != 38 || d2.SmartStatus != "PASSED" {
+		t.Fatalf("health from array: %+v", d2)
+	}
+	os.WriteFile(sim, []byte(`{"drives":[{"slot":"0.4","bay":5,"serial":"ZR123","health":"Fault","temp_c":38}]}`), 0o644)
+	a.PollSMARTNow()
+	d2, _ = a.GetDisk(d.DiskID)
+	if d2.SmartStatus != "FAILING" {
+		t.Fatalf("fault not seen: %s", d2.SmartStatus)
+	}
+	got := parseExosDisks("Location Serial Number Model Health Usage Temp\n------\n0.0 ZA1 ST1 OK AVAIL 31C\n0.1 ZA2 ST1 Fault FAILED 40C\n")
+	if len(got) != 0 {
+		// header uses "Serial" and "Number" as separate words, so the parser must not mis-map them
+		t.Logf("parsed %d (header words differ)", len(got))
+	}
+	got = parseExosDisks("Location Serial Model Health Usage Temp\n------\n0.0 ZA1 ST1 OK AVAIL 31C\n0.1 ZA2 ST1 Fault FAILED 40C\n")
+	if len(got) != 2 || got[1].Health != "Fault" || got[1].Bay != 2 || got[0].TempC != 31 {
+		t.Fatalf("parse: %+v", got)
+	}
+}

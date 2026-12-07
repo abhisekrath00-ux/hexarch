@@ -23,6 +23,13 @@ type SmartInfo struct {
 
 // readSMART gets health data from smartctl (real hardware) or the lab simulator file.
 func (a *App) readSMART(d *DiskRec) (*SmartInfo, error) {
+	if ad := a.arrayAdapter(); ad != nil {
+		x, err := a.arrayDriveFor(ad, d)
+		if err != nil {
+			return nil, err
+		}
+		return arrayToSmart(x, ad.Name()), nil
+	}
 	if a.Cfg.SimulateSMART {
 		b, err := os.ReadFile(filepath.Join(d.MountPath, "_ARCHIVE", "sim_smart.json"))
 		si := &SmartInfo{Passed: true, TempC: 34, PowerOnH: 1200, Source: "simulated"}
@@ -165,6 +172,20 @@ func (a *App) Locate(diskID string, secs int, user string) (string, error) {
 	until := time.Now().Add(time.Duration(secs) * time.Second).Unix()
 	a.DB.Exec(`UPDATE disks SET locate_until=? WHERE disk_id=?`, until, diskID)
 	a.Audit(user, "", "disk.locate", diskID, "ok", fmt.Sprint(secs))
+	if ad := a.arrayAdapter(); ad != nil && d.Bay > 0 {
+		if x, err := a.arrayDriveFor(ad, d); err == nil {
+			if err := ad.Locate(x.Slot, true); err == nil {
+				a.Go(func(ctx context.Context) {
+					select {
+					case <-ctx.Done():
+					case <-time.After(time.Duration(secs) * time.Second):
+					}
+					ad.Locate(x.Slot, false)
+				})
+				return "locate LED lit via " + ad.Name(), nil
+			}
+		}
+	}
 	var enc *Enclosure
 	for i := range a.Cfg.Enclosures {
 		if a.Cfg.Enclosures[i].ID == d.Enclosure || (d.Enclosure == "" && i == 0) {
