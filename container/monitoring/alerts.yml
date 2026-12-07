@@ -13,3 +13,18 @@ groups:
       - alert: ServerHot
         expr: max(hexarch_host_temp_celsius) > 80
         for: 5m
+      - alert: DiskAlmostFull
+        expr: hexarch_disk_free_bytes / hexarch_disk_size_bytes < 0.10
+        for: 15m
+      - alert: DiskHot
+        expr: hexarch_disk_temp_celsius > 55
+        for: 10m
+      - alert: OpenAlertsPending
+        expr: hexarch_alerts_open > 0
+        for: 1h
+      - alert: LowHostMemory
+        expr: hexarch_host_memory_available_bytes / hexarch_host_memory_total_bytes < 0.05
+        for: 10m
+      - alert: RestartedRecently
+        expr: hexarch_uptime_seconds < 300
+        for: 0m

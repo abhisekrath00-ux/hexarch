@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.13.0
+Production-grade pass, milestone 4: soak, backup and restore matrix, monitoring rules, maturity matrix.
+- New tests: concurrent soak with checksum verification (`HEXARCH_SOAK_SECONDS`), backup and restore matrix for 1:1 and 3-copy sets.
+- 5 more Prometheus alert rules.
+- New doc: MATURITY (state, evidence and open items per area).
+
 ## 1.12.0
 Production-grade pass, milestone 3: offline signed upgrade, self-test and one-script deployment.
 - `hexarch upgrade`: verifies signature and checksum, backs up the catalog, swaps the binary, health-checks, rolls back on failure.

@@ -43,7 +43,7 @@ services:
       retries: 30
 
   hexarch:
-    image: ${HEXARCH_IMAGE:-hexarch:1.12.0}
+    image: ${HEXARCH_IMAGE:-hexarch:1.13.0}
     build:
       context: ..
       dockerfile: container/Dockerfile
