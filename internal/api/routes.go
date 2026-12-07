@@ -617,6 +617,103 @@ func (s *Server) table() []Route {
 		c.ok(a.LoginHistory(u.Name, 100))
 	})
 
+	// ---- network, time, host, logs, metrics
+	add("GET", "/network", Admin, "Network", "Interfaces, addresses, gateway, DNS, detected network manager, pending change.", func(c *Ctx) { c.ok(a.NetworkState()) })
+	add("POST", "/network/validate", Admin, "Network", "Check a static configuration without applying it. Returns the generated files and commands.", func(c *Ctx) {
+		var b core.NetConfig
+		if !c.in(&b) {
+			return
+		}
+		st := a.NetworkState()
+		files, cmds, err := b.Render(st.Manager)
+		if err != nil && b.Validate() != nil {
+			c.bad(err)
+			return
+		}
+		script, _ := b.ContainerScript()
+		c.ok(map[string]any{"valid": true, "manager": st.Manager, "files": files, "commands": cmds, "container_script": script})
+	}, "", "{interface, address: 192.168.10.20/24, gateway, dns: [], mtu}")
+	add("POST", "/network/apply", Admin, "Network", "Apply a static IP. Rolls back by itself unless confirmed within confirm_seconds (default 90). In a container it returns a host script instead.", func(c *Ctx) {
+		var b struct {
+			core.NetConfig
+			ConfirmSeconds int `json:"confirm_seconds"`
+		}
+		if !c.in(&b) {
+			return
+		}
+		script, applied, err := a.ApplyNetwork(b.NetConfig, c.uname(), b.ConfirmSeconds)
+		if err != nil {
+			c.bad(err)
+			return
+		}
+		c.ok(map[string]any{"applied": applied, "host_script": script, "confirm_within_seconds": b.ConfirmSeconds})
+	}, "", "{interface, address, gateway, dns, mtu, confirm_seconds}")
+	add("POST", "/network/confirm", Admin, "Network", "Keep the network change that was just applied.", func(c *Ctx) {
+		if err := a.ConfirmNetwork(c.uname()); err != nil {
+			c.bad(err)
+			return
+		}
+		c.done()
+	})
+	add("GET", "/time", Any, "Time", "Clock status: mode, NTP offset, built-in NTP server.", func(c *Ctx) { c.ok(a.TimeStatus()) })
+	add("PUT", "/time", Admin, "Time", "Set time mode (host|ntp) and the built-in NTP server.", func(c *Ctx) {
+		var b struct {
+			Mode          string   `json:"mode"`
+			Servers       []string `json:"servers"`
+			ServerEnabled *bool    `json:"ntp_server_enabled"`
+			ServerListen  string   `json:"ntp_server_listen"`
+		}
+		if !c.in(&b) {
+			return
+		}
+		if b.Mode != "" {
+			if b.Mode != "host" && b.Mode != "ntp" {
+				jerr(c.W, 400, "mode must be host or ntp")
+				return
+			}
+			a.DB.SetSetting("time_mode", b.Mode)
+		}
+		if b.Servers != nil {
+			a.DB.SetSetting("ntp_servers", strings.Join(b.Servers, ","))
+		}
+		if b.ServerEnabled != nil {
+			a.DB.SetSetting("ntp_server_enabled", fmt.Sprint(*b.ServerEnabled))
+		}
+		if b.ServerListen != "" {
+			a.DB.SetSetting("ntp_server_listen", b.ServerListen)
+		}
+		a.ApplyTimeSettings()
+		a.Audit(c.uname(), c.ip(), "time.configure", b.Mode, "ok", strings.Join(b.Servers, ","))
+		c.ok(a.TimeStatus())
+	}, "", "{mode, servers: [], ntp_server_enabled, ntp_server_listen}")
+	add("GET", "/time/chrony", Admin, "Time", "chrony configuration that matches the time settings.", func(c *Ctx) {
+		c.W.Header().Set("Content-Type", "text/plain")
+		io.WriteString(c.W, a.ChronyConf())
+	})
+	add("GET", "/host", Any, "Monitoring", "Server health: load, memory, temperatures, uptime.", func(c *Ctx) { c.ok(a.HostStats()) })
+	add("GET", "/logs", Auditor, "Monitoring", "Search the stored log. Query: q, level (INFO|WARNING|CRITICAL minimum), since, until, limit.", func(c *Ctx) {
+		q := c.R.URL.Query()
+		since, _ := strconv.ParseInt(q.Get("since"), 10, 64)
+		until, _ := strconv.ParseInt(q.Get("until"), 10, 64)
+		lim, _ := strconv.Atoi(q.Get("limit"))
+		c.ok(a.QueryLogs(q.Get("q"), q.Get("level"), since, until, lim))
+	})
+	add("GET", "/logs/histogram", Auditor, "Monitoring", "Log lines per time bucket and level, for charts.", func(c *Ctx) {
+		q := c.R.URL.Query()
+		h, _ := strconv.Atoi(q.Get("hours"))
+		b, _ := strconv.Atoi(q.Get("bucket_minutes"))
+		c.ok(a.LogHistogram(h, b))
+	})
+	add("GET", "/metrics/history", Auditor, "Monitoring", "Stored samples of one host metric: host.load1, host.mem_used_pct, host.temp_max_c.", func(c *Ctx) {
+		q := c.R.URL.Query()
+		h, _ := strconv.Atoi(q.Get("hours"))
+		c.ok(a.MetricHistory(q.Get("k"), h))
+	})
+	add("GET", "/metrics", Auditor, "Monitoring", "Prometheus text format. Scrape with an API token as bearer token.", func(c *Ctx) {
+		c.W.Header().Set("Content-Type", "text/plain; version=0.0.4")
+		io.WriteString(c.W, a.PrometheusText())
+	})
+
 	// ---- policy / settings
 	add("GET", "/policies", Any, "Policy", "Redundancy and encryption policies.", func(c *Ctx) { c.ok(a.ListPolicies()) })
 	add("POST", "/policies", Admin, "Policy", "Create or update a policy (match by project, doctype, ext, endpoint, tag).", func(c *Ctx) {
