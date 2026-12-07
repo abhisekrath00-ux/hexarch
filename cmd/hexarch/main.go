@@ -5,12 +5,14 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -21,10 +23,11 @@ import (
 	"github.com/hexmon/hexarch/internal/core"
 	"github.com/hexmon/hexarch/internal/ingest"
 	"github.com/hexmon/hexarch/internal/tlsutil"
+	"github.com/hexmon/hexarch/internal/upgrade"
 	"github.com/hexmon/hexarch/web"
 )
 
-var version = "1.11.0"
+var version = "1.12.0"
 
 // stopCh lets the Windows service wrapper ask serve to shut down.
 var stopCh = make(chan struct{})
@@ -58,6 +61,14 @@ func main() {
 	}
 	if cmd == "netcfg" {
 		runNetcfg(os.Args[2:])
+		return
+	}
+	if cmd == "selftest" {
+		selftest(os.Args[2:])
+		return
+	}
+	if cmd == "upgrade" {
+		runUpgrade(os.Args[2:])
 		return
 	}
 	if cmd == "healthcheck" {
@@ -324,4 +335,88 @@ func healthcheck() {
 		}
 	}
 	os.Exit(1)
+}
+
+// runUpgrade installs a signed release package offline, with automatic rollback.
+func runUpgrade(args []string) {
+	fs := flag.NewFlagSet("upgrade", flag.ExitOnError)
+	pkg := fs.String("package", "", "release archive (.tar.gz or .zip)")
+	sums := fs.String("sums", "", "SHA256SUMS file (default: next to the package)")
+	pubf := fs.String("pub", "", "public key file (default: key built into this binary)")
+	target := fs.String("target", "", "installed binary to replace (default: this binary)")
+	restart := fs.String("restart", "", "command that restarts the service, e.g. 'systemctl restart hexarch'")
+	health := fs.String("health", "http://127.0.0.1:8080/api/v1/health", "health URL checked after restart")
+	cfg := fs.String("config", envOr("HEXARCH_CONFIG", defaultConfig), "config file (for the catalog backup)")
+	noBackup := fs.Bool("skip-backup", false, "do not back up the catalog first (not recommended)")
+	verifyOnly := fs.Bool("verify-only", false, "only check signature and checksum")
+	fs.Parse(args)
+	if *pkg == "" {
+		fmt.Fprintln(os.Stderr, "usage: hexarch upgrade -package hexarch-X-linux-amd64.tar.gz [-restart 'systemctl restart hexarch'] [-verify-only]")
+		os.Exit(2)
+	}
+	dir := filepath.Dir(*pkg)
+	if *sums == "" {
+		*sums = filepath.Join(dir, "SHA256SUMS")
+	}
+	pub := upgrade.EmbeddedPublicKey()
+	if *pubf != "" {
+		b, err := os.ReadFile(*pubf)
+		check(err)
+		pub, _ = hex.DecodeString(strings.TrimSpace(string(b)))
+	}
+	check(upgrade.Verify(*pkg, *sums, *sums+".sig", pub))
+	fmt.Println("signature and checksum OK")
+	if *verifyOnly {
+		return
+	}
+	if *target == "" {
+		exe, err := os.Executable()
+		check(err)
+		*target = exe
+	}
+	tmp, err := os.MkdirTemp("", "hexarch-upgrade")
+	check(err)
+	defer os.RemoveAll(tmp)
+	nb, err := upgrade.ExtractBinary(*pkg, tmp)
+	check(err)
+	out, err := exec.Command(nb, "version").CombinedOutput()
+	if err != nil {
+		check(fmt.Errorf("the new binary does not run on this machine: %v", err))
+	}
+	fmt.Println("new binary reports:", strings.TrimSpace(string(out)))
+	o := upgrade.Options{Target: *target, NewBin: nb, Log: func(f string, a ...any) { fmt.Printf(f+"\n", a...) }}
+	if !*noBackup {
+		o.Backup = func() error {
+			c := exec.Command(*target, "backup", "-config", *cfg)
+			c.Stdout, c.Stderr = os.Stdout, os.Stderr
+			return c.Run()
+		}
+	}
+	if *restart != "" {
+		o.Restart = func() error {
+			c := exec.Command("sh", "-c", *restart)
+			c.Stdout, c.Stderr = os.Stdout, os.Stderr
+			return c.Run()
+		}
+	}
+	if *restart != "" && *health != "" {
+		o.Health = func() error {
+			cl := &http.Client{Timeout: 3 * time.Second}
+			resp, err := cl.Get(*health)
+			if err != nil {
+				return err
+			}
+			resp.Body.Close()
+			if resp.StatusCode != 200 {
+				return fmt.Errorf("health returned %d", resp.StatusCode)
+			}
+			return nil
+		}
+	}
+	res, err := upgrade.Apply(o)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "ERROR:", err)
+		os.Exit(1)
+	}
+	fmt.Println("done. Previous binary kept at", res.BackupPath)
 }

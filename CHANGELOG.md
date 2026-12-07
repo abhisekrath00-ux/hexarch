@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.0
+Production-grade pass, milestone 3: offline signed upgrade, self-test and one-script deployment.
+- `hexarch upgrade`: verifies signature and checksum, backs up the catalog, swaps the binary, health-checks, rolls back on failure.
+- `hexarch selftest`: end-to-end check of the binary on the machine (3 disks, 3-copy set, writes, reads, checksums, catalog backup and rebuild).
+- `deploy.sh`: integrity, preflight, self-test, install dependencies, deploy, verify; stops at the first failure.
+- New doc: UPGRADE.
+
 ## 1.11.0
 Production-grade pass, milestone 2: HA service address, automatic failover, time sync container.
 - Built-in VIP manager: active node holds the floating address, standby releases it. API `GET /ha/vip`, `GET /ha/keepalived`.

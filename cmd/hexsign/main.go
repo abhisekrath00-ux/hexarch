@@ -1,7 +1,8 @@
 // hexsign: release signing helper (ed25519). Free, stdlib only.
-//   hexsign keygen  -out release.key -pub keys/release.pub
-//   hexsign sign    -key release.key FILE   -> FILE.sig
-//   hexsign verify  -pub keys/release.pub FILE
+//
+//	hexsign keygen  -out release.key -pub keys/release.pub
+//	hexsign sign    -key release.key FILE   -> FILE.sig
+//	hexsign verify  -pub keys/release.pub FILE
 package main
 
 import (
