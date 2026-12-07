@@ -184,3 +184,25 @@ func TestNetworkStateDetectsDHCP(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 }
+
+func TestNetworkVLAN(t *testing.T) {
+	c := NetConfig{Interface: "eno1", Address: "10.20.30.5/24", Gateway: "10.20.30.1", VLAN: 120}
+	f, cmds, err := c.Render("netplan")
+	if err != nil || !strings.Contains(f["/etc/netplan/90-hexarch.yaml"], "id: 120") || !strings.Contains(f["/etc/netplan/90-hexarch.yaml"], "link: eno1") || len(cmds) == 0 {
+		t.Fatalf("netplan vlan: %v %v", f, err)
+	}
+	if strings.Contains(f["/etc/netplan/90-hexarch.yaml"], "dhcp4: true") {
+		t.Fatal("dhcp must stay off")
+	}
+	_, cmds, err = c.Render("networkmanager")
+	if err != nil || !strings.Contains(strings.Join(cmds, "\n"), "type vlan ifname eno1.120") {
+		t.Fatalf("nm vlan: %v %v", cmds, err)
+	}
+	if _, _, err = c.Render("ifupdown"); err == nil {
+		t.Fatal("unsupported manager must say so")
+	}
+	c.VLAN = 5000
+	if c.Validate() == nil {
+		t.Fatal("bad vlan accepted")
+	}
+}

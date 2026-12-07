@@ -20,11 +20,12 @@ func runNetcfg(args []string) {
 	gw := fs.String("gateway", "", "default gateway (optional)")
 	dns := fs.String("dns", "", "DNS servers, comma separated (optional)")
 	mtu := fs.Int("mtu", 0, "MTU (optional)")
+	vlan := fs.Int("vlan", 0, "VLAN id (optional, 802.1Q tag)")
 	apply := fs.Bool("apply", false, "apply now (otherwise only print what would be written)")
 	yes := fs.Bool("yes", false, "do not wait for confirmation (no rollback)")
 	secs := fs.Int("confirm-seconds", 90, "seconds to confirm before rollback")
 	fs.Parse(args)
-	c := core.NetConfig{Interface: *iface, Address: *addr, Gateway: *gw, MTU: *mtu}
+	c := core.NetConfig{Interface: *iface, Address: *addr, Gateway: *gw, MTU: *mtu, VLAN: *vlan}
 	for _, d := range strings.Split(*dns, ",") {
 		if d = strings.TrimSpace(d); d != "" {
 			c.DNS = append(c.DNS, d)

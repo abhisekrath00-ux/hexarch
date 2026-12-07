@@ -230,8 +230,8 @@ var Defaults = map[string]string{
 	"opensearch_url":                 "",
 	"opensearch_user":                "",
 	"opensearch_password":            "",
-	"delete_approval_hours":              "24",
-	"trash_auto_purge":                "false",
+	"delete_approval_hours":          "24",
+	"trash_auto_purge":               "false",
 	"proxy_images":                   "true",
 	"proxy_video":                    "true",
 	"proxy_audio":                    "true",
@@ -244,7 +244,7 @@ var Defaults = map[string]string{
 	"spare_on_predictive":            "true",
 	"allow_p0":                       "false",
 	"folder_template":                "{project}/{doctype}/{yyyy}/{mm}/{dd}/{device}",
-	"over_temp_shutdown":             "false",
+	"over_temp_shutdown":             "true",
 	"stop_ingest_on_critical_full":   "true",
 }
 

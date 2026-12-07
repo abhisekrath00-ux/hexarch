@@ -31,6 +31,8 @@ Built-in always; OpenSearch when running. Integrations page shows which answers 
 Logs and metrics page: search logs by text, level and time, see the chart, download. Host CPU, memory and temperature are shown; set `host_temp_warn_c` and `host_temp_crit_c`. Three hot readings in a row above critical start a safe shutdown (`shutdown_command`). Optional Grafana: `docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d`.
 
 ## 8. Backup, reports, integrations
+**Bring in existing data (for example the old 10 TB).** Mount the old drive read-only, then run `hexarch import -src /mnt/old -dry-run` to count, then `hexarch import -src /mnt/old`. Top-level sub-folders become projects (or use `-project NAME`). The file modified time becomes the acquisition date, so Year/Month/Date folders follow the real capture date. `-keep-folders` keeps the source sub-folders under the project. Every file is hashed and mirrored like a normal upload. The run is resumable: stop with Ctrl+C or when space runs out, add disks, run the same command again. Failed files are listed and retried next time. With SQLite stop the service first; with PostgreSQL it can run beside the service.
+
 Integrations page: API keys, webhooks, backup to an external drive (set `backup_target`, run, verify), audit CSV and compliance report downloads. INTEGRATIONS.md.
 
 ## 9. High availability and moving the JBOD

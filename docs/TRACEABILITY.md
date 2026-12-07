@@ -1,4 +1,4 @@
-# HexArch RFP traceability (v1.2.0)
+# HexArch RFP traceability (short table, see RFP-COMPLIANCE.md for the full clause by clause check at v1.6.0)
 
 Status: DONE = built and covered by automated tests in the build sandbox (SQLite and PostgreSQL). DONE-U = built, logic tested, but never run on the real thing (hardware, Windows, Docker, real services). PARTIAL = part built. NOT BUILT = not in this release. See KNOWN-GAPS.md.
 

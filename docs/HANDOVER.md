@@ -13,7 +13,7 @@ Start here if you are taking over the project. Read in this order.
 | 7 | [DR.md](DR.md) | Disaster recovery, JBOD move, standby takeover, restore from backup |
 | 8 | [DECISIONS.md](DECISIONS.md) | Why things are the way they are |
 | 9 | [KNOWN-GAPS.md](KNOWN-GAPS.md) | What is not done or not verified on real hardware. Read this before promising anything to a customer |
-| 10 | [TRACEABILITY.md](TRACEABILITY.md) | RFP requirement by requirement, with status |
+| 10 | [RFP-COMPLIANCE.md](RFP-COMPLIANCE.md) | RFP clause by clause against the code, with status. TRACEABILITY.md is the older short table |
 
 Other references: [API.md](API.md) and the live OpenAPI at `/api/v1/openapi.json`, [INTEGRATIONS.md](INTEGRATIONS.md) (API keys, webhooks, SDK, backup, reports), [SEARCH.md](SEARCH.md), [CONTAINERS.md](CONTAINERS.md), [WINDOWS-NTFS.md](WINDOWS-NTFS.md), [SECURITY.md](SECURITY.md), [ADMIN-MANUAL.md](ADMIN-MANUAL.md), [USER-MANUAL.md](USER-MANUAL.md), [ATP.md](ATP.md), [ISO27001.md](ISO27001.md).
 
@@ -38,3 +38,7 @@ Other references: [API.md](API.md) and the live OpenAPI at `/api/v1/openapi.json
 - [FORMATS.md](FORMATS.md): file type support, previews, viewer.
 - [DELETION.md](DELETION.md): three-step deletion, recycle bin purge gate, audit actions.
 - Code: `internal/core/proxy.go` (ffmpeg previews), `formats.go` (classes, sniffing, matrix), `delreq.go` (deletion workflow), `cmd/hexarch/bench.go` (throughput check). Tests: `proxy_test.go`, `formats_test.go`, `internal/api/delete_test.go`.
+
+## Added in 1.6.0
+- [RFP-COMPLIANCE.md](RFP-COMPLIANCE.md), [INSTALL.md](INSTALL.md), [NETWORK.md](NETWORK.md), 7-day [TRAINING.md](TRAINING.md), [LARGE-FILES.md](LARGE-FILES.md).
+- Code: `internal/core/importer.go` and `cmd/hexarch/importcmd.go` (bulk import), VLAN in `netcfg.go`.

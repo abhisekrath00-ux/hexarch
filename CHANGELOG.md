@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.0
+- RFP re-check, clause by clause: docs/RFP-COMPLIANCE.md.
+- `hexarch import`: resumable bulk import of existing data (the old 10 TB), keeps capture dates and optionally folders.
+- Over-temperature shutdown is now on by default (RFP 1.A.11); works on Windows too.
+- Optional VLAN id (802.1Q) in the network settings, CLI and UI (netplan, NetworkManager).
+- New docs: INSTALL.md (hardware requirements, steps, troubleshooting), NETWORK.md, 7-day TRAINING.md.
+- Tests: import, VLAN, built-in search by keyword, date range, tag and fuzzy.
+
 ## 1.5.0
 - Automatic move to the next set when space runs out. If the best set cannot hold the file, HexArch uses the next healthy set of the same profile that can (placement mode and project affinity still apply). If a set fills up during a write, the file restarts on the next set (staged, SFTP-spooled and API-complete uploads). The user sees "Not enough space in set X, moving to the next set" in the web UI (files page and chunked upload), in the API response (`notices`), in the FTPS reply line, in the alerts and in the audit log (`upload.set_full`).
 - If no set can hold the file it is refused with a clear 507 message and an audit entry (`upload.refused`).

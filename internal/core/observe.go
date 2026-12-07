@@ -210,8 +210,16 @@ type HostStats struct {
 
 // Overridable for tests.
 var (
-	hostRoot      = "/"
-	runShutdown   = func(cmd string) error { return exec.Command("sh", "-c", cmd).Run() }
+	hostRoot    = "/"
+	runShutdown = func(cmd string) error {
+		if runtime.GOOS == "windows" {
+			if cmd == "systemctl poweroff" {
+				cmd = "shutdown /s /t 30 /c \"HexArch: over-temperature shutdown\""
+			}
+			return exec.Command("cmd", "/C", cmd).Run()
+		}
+		return exec.Command("sh", "-c", cmd).Run()
+	}
 	hostTempExtra = func() map[string]float64 { return nil } // ipmitool / lm-sensors plug-in point
 )
 

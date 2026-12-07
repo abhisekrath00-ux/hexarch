@@ -47,6 +47,7 @@ type NetConfig struct {
 	Gateway   string   `json:"gateway"`
 	DNS       []string `json:"dns"`
 	MTU       int      `json:"mtu,omitempty"`
+	VLAN      int      `json:"vlan,omitempty"` // 802.1Q tag (1-4094) when the switch port is a trunk; 0 = untagged
 }
 
 // Overridable for tests.
@@ -143,6 +144,9 @@ func (c *NetConfig) Validate() error {
 			return errors.New("DNS server " + d + " is not a valid IPv4 address")
 		}
 	}
+	if c.VLAN < 0 || c.VLAN > 4094 {
+		return errors.New("VLAN id must be between 1 and 4094 (0 = untagged)")
+	}
 	if c.MTU != 0 && (c.MTU < 576 || c.MTU > 9216) {
 		return errors.New("MTU must be between 576 and 9216")
 	}
@@ -156,9 +160,28 @@ func (c *NetConfig) Render(manager string) (files map[string]string, cmds []stri
 	}
 	dns := strings.Join(c.DNS, ", ")
 	files = map[string]string{}
+	if c.VLAN > 0 && manager != "netplan" && manager != "networkmanager" {
+		err = errors.New("VLAN tagging from HexArch is supported with netplan and NetworkManager. With other network managers use an untagged (access) switch port, or configure the VLAN sub-interface by hand")
+		return
+	}
 	switch manager {
 	case "netplan":
 		var b strings.Builder
+		if c.VLAN > 0 {
+			fmt.Fprintf(&b, "# written by HexArch. Static address on VLAN %d, no DHCP.\nnetwork:\n  version: 2\n  ethernets:\n    %s:\n      dhcp4: false\n      dhcp6: false\n      accept-ra: false\n  vlans:\n    %s.%d:\n      id: %d\n      link: %s\n      dhcp4: false\n      dhcp6: false\n      accept-ra: false\n      addresses: [%s]\n", c.VLAN, c.Interface, c.Interface, c.VLAN, c.VLAN, c.Interface, c.Address)
+			if c.Gateway != "" {
+				fmt.Fprintf(&b, "      routes:\n        - to: default\n          via: %s\n", c.Gateway)
+			}
+			if len(c.DNS) > 0 {
+				fmt.Fprintf(&b, "      nameservers:\n        addresses: [%s]\n", dns)
+			}
+			if c.MTU > 0 {
+				fmt.Fprintf(&b, "      mtu: %d\n", c.MTU)
+			}
+			files["/etc/netplan/90-hexarch.yaml"] = b.String()
+			cmds = []string{"netplan apply"}
+			break
+		}
 		fmt.Fprintf(&b, "# written by HexArch. Static address, no DHCP.\nnetwork:\n  version: 2\n  ethernets:\n    %s:\n      dhcp4: false\n      dhcp6: false\n      accept-ra: false\n      addresses: [%s]\n", c.Interface, c.Address)
 		if c.Gateway != "" {
 			fmt.Fprintf(&b, "      routes:\n        - to: default\n          via: %s\n", c.Gateway)
@@ -190,6 +213,9 @@ func (c *NetConfig) Render(manager string) (files map[string]string, cmds []stri
 		cmds = []string{
 			fmt.Sprintf("nmcli connection delete %s || true", con),
 			fmt.Sprintf("nmcli connection add type ethernet ifname %s con-name %s ipv4.method manual ipv4.addresses %s ipv6.method disabled connection.autoconnect yes", c.Interface, con, c.Address),
+		}
+		if c.VLAN > 0 {
+			cmds[1] = fmt.Sprintf("nmcli connection add type vlan ifname %s.%d dev %s id %d con-name %s ipv4.method manual ipv4.addresses %s ipv6.method disabled connection.autoconnect yes", c.Interface, c.VLAN, c.Interface, c.VLAN, con, c.Address)
 		}
 		if c.Gateway != "" {
 			cmds = append(cmds, fmt.Sprintf("nmcli connection modify %s ipv4.gateway %s", con, c.Gateway))

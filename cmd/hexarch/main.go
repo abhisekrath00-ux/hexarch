@@ -24,7 +24,7 @@ import (
 	"github.com/hexmon/hexarch/web"
 )
 
-var version = "1.5.0"
+var version = "1.6.0"
 
 // stopCh lets the Windows service wrapper ask serve to shut down.
 var stopCh = make(chan struct{})
@@ -46,6 +46,10 @@ func main() {
 	}
 	if cmd == "bench" {
 		bench(os.Args[2:])
+		return
+	}
+	if cmd == "import" {
+		runImport(os.Args[2:])
 		return
 	}
 	if cmd == "netcfg" {
@@ -118,6 +122,7 @@ func usage() {
   hexarch menu                interactive admin menu
   hexarch lab                 demo with simulated disks (no hardware)
   hexarch bench -dir A,B,C    measure disk and archive throughput against a target (default 200 Mbps)
+  hexarch import -src DIR     bulk import an existing archive (resumable; keeps capture dates)
   hexarch status              node, disks, sets, alerts
   hexarch user add NAME ROLE  create a user (role admin|standard|auditor); password is prompted
   hexarch user reset NAME     reset a password

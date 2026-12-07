@@ -402,6 +402,7 @@ PAGE.network = async el => {
     <label>Gateway (leave empty for an isolated network)</label><input id="gw" style="width:100%" value="${esc(d.gateway || n.gateway || '')}">
     <label>DNS servers, comma separated (optional)</label><input id="dn" style="width:100%" value="${esc((d.dns || n.dns || []).join(', '))}">
     <label>MTU (optional)</label><input id="mt" style="width:100%" value="${d.mtu || ''}">
+    <label>VLAN id (optional, 1-4094, when the switch port is a trunk)</label><input id="vl" style="width:100%" value="${d.vlan || ''}">
     <div class="row" style="margin-top:14px"><button class="btn" id="pv">Preview</button><button class="btn pri" id="ap">Apply</button>${first ? '<button class="btn" id="sk">Skip for now</button>' : ''}</div>
     <div class="mut" style="margin-top:10px">Apply keeps the old settings if you do not confirm within 90 seconds, so a wrong address cannot lock you out.</div>
     <div id="pvo"></div>
@@ -421,7 +422,7 @@ PAGE.network = async el => {
     <div style="flex:1;min-width:300px"><label class="row" style="gap:8px"><input type="checkbox" id="se" ${t.ntp_server_enabled ? 'checked' : ''}> <span><b>Run the built-in NTP server</b><br><span class="mut">Other machines on the air-gapped network can use this server as their time source (UDP 123). ${t.ntp_server_addr ? 'Listening on ' + esc(t.ntp_server_addr) + ', stratum ' + t.ntp_server_stratum + ', ' + t.ntp_requests_served + ' requests served.' : ''}</span></span></label>
     <a id="ch" class="mut" style="cursor:pointer">Show chrony configuration</a></div></div>
     <div class="row" style="margin-top:14px"><button class="btn pri" id="st">Save time settings</button></div></div>`;
-  const body = () => ({ interface: $('#if', el).value, address: $('#ad', el).value.trim(), gateway: $('#gw', el).value.trim(), dns: $('#dn', el).value.split(',').map(x => x.trim()).filter(Boolean), mtu: +$('#mt', el).value || 0 });
+  const body = () => ({ interface: $('#if', el).value, address: $('#ad', el).value.trim(), gateway: $('#gw', el).value.trim(), dns: $('#dn', el).value.split(',').map(x => x.trim()).filter(Boolean), mtu: +$('#mt', el).value || 0, vlan: +$('#vl', el).value || 0 });
   $('#pv', el).onclick = guard(async () => { const r = await POST('/network/validate', body()); $('#pvo', el).innerHTML = '<pre class="mono" style="white-space:pre-wrap;margin-top:12px">' + esc(Object.entries(r.files || {}).map(([k, v]) => '# ' + k + '\n' + v).join('\n') + (r.commands || []).join('\n') + (n.in_container ? '\n' + r.container_script : '')) + '</pre>' });
   $('#ap', el).onclick = guard(async () => { if (!confirm('Apply this static address? If you cannot reach the server on the new address you have 90 seconds before it rolls back.')) return; const r = await POST('/network/apply', body()); localStorage.removeItem('hx-first'); if (r.host_script) { modal('<h2 style="margin-top:0">Run this on the Docker host</h2><pre class="mono" style="white-space:pre-wrap">' + esc(r.host_script) + '</pre>') } else toast('Applied. Confirm the change from the new address.'); draw() });
   const cf = $('#cf', el); if (cf) cf.onclick = guard(async () => { await POST('/network/confirm'); toast('Network settings kept'); draw() });
