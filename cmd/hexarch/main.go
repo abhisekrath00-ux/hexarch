@@ -63,6 +63,36 @@ func main() {
 		serve(*cfgPath)
 	case "menu":
 		menu(*cfgPath)
+	case "config-check":
+		cfg, err := core.LoadConfig(*cfgPath)
+		if err != nil {
+			fmt.Println("[FAIL] cannot read config:", err)
+			os.Exit(2)
+		}
+		bad := false
+		for _, c := range cfg.Validate() {
+			mark := "[ ok ]"
+			if !c.OK {
+				mark = "[" + strings.ToUpper(c.Level) + "]"
+				bad = bad || c.Level == "error"
+			}
+			fmt.Printf("%-8s %-22s %s\n", mark, c.Name, c.Detail)
+		}
+		if bad {
+			os.Exit(2)
+		}
+	case "diagnose":
+		out := "hexarch-diagnostics-" + time.Now().UTC().Format("20060102-150405") + ".tar.gz"
+		if len(args) > 0 {
+			out = args[0]
+		}
+		a := openApp(*cfgPath)
+		defer a.Close()
+		f, err := os.Create(out)
+		check(err)
+		check(a.WriteDiagnostics(f, version))
+		check(f.Close())
+		fmt.Println("support bundle written to", out, "(no passwords, no file contents; safe to send to support)")
 	case "help", "--help", "-h":
 		usage()
 	default:
@@ -104,6 +134,9 @@ func openApp(path string) *core.App {
 	cfg, err := core.LoadConfig(path)
 	if err != nil {
 		log.Fatalf("cannot load config: %v", err)
+	}
+	if errs := core.ConfigErrors(cfg.Validate()); len(errs) > 0 {
+		log.Fatalf("configuration problems (run `hexarch config-check`):\n  %s", strings.Join(errs, "\n  "))
 	}
 	a, err := core.New(cfg)
 	if err != nil {

@@ -66,6 +66,15 @@ func TestOpsEndpoints(t *testing.T) {
 	if code, b := adm.do("GET", "/api/v1/reports/compliance?format=html", nil, nil); code != 200 || !strings.Contains(string(b), "<h1>") || !strings.Contains(string(b), "intact") {
 		t.Fatalf("html report %d", code)
 	}
+	anon0 := &cl{t: t, url: c.url}
+	if code, b := anon0.do("GET", "/api/v1/ready", nil, nil); code != 200 || !strings.Contains(string(b), `"ready":true`) {
+		t.Fatalf("ready %d %s", code, b)
+	}
+	if code, b := adm.do("GET", "/api/v1/diagnostics", nil, nil); code != 200 || len(b) < 200 || b[0] != 0x1f || b[1] != 0x8b {
+		t.Fatalf("diagnostics %d len %d", code, len(b))
+	} else if strings.Contains(string(b), "Adm1n-Passw0rd") {
+		t.Fatal("password in bundle")
+	}
 	// scoped API keys
 	k := adm.must(200, "POST", "/api/v1/me/tokens", map[string]any{"name": "ro", "scope": "read", "expires_days": 1})["token"].(string)
 	ro := &cl{}

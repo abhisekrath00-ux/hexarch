@@ -33,6 +33,22 @@ func (s *Server) table() []Route {
 	add("GET", "/health", Public, "System", "Liveness probe. Returns 200 when the service answers.", func(c *Ctx) {
 		c.ok(map[string]any{"status": "ok", "version": s.Version, "time": time.Now().Unix()})
 	})
+	add("GET", "/ready", Public, "System", "Readiness probe: 200 when the catalog is reachable, the node is active and writes are not frozen; 503 with the failing checks otherwise.", func(c *Ctx) {
+		ok, checks := a.Ready()
+		if !ok {
+			c.W.Header().Set("Content-Type", "application/json")
+			c.W.WriteHeader(503)
+			json.NewEncoder(c.W).Encode(map[string]any{"ready": false, "checks": checks})
+			return
+		}
+		c.ok(map[string]any{"ready": true, "checks": checks})
+	})
+	add("GET", "/diagnostics", Admin, "System", "Download a support bundle (tar.gz): version, host facts, redacted settings, disks, alerts, logs. No secrets, no file contents.", func(c *Ctx) {
+		c.W.Header().Set("Content-Type", "application/gzip")
+		c.W.Header().Set("Content-Disposition", `attachment; filename="hexarch-diagnostics-`+time.Now().UTC().Format("20060102-150405")+`.tar.gz"`)
+		a.Audit(c.uname(), c.ip(), "diagnostics.download", "", "ok", "")
+		a.WriteDiagnostics(c.W, s.Version)
+	})
 	add("GET", "/setup/status", Public, "System", "Whether first-run setup (first administrator) is still needed.", func(c *Ctx) {
 		c.ok(map[string]any{"needs_setup": a.UserCount() == 0, "version": s.Version, "node": a.Cfg.NodeID, "org": a.DB.Setting("org_name")})
 	})
