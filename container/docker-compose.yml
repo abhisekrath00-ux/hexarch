@@ -20,6 +20,28 @@ services:
     shm_size: 256mb
     command: ["postgres", "-c", "max_connections=200", "-c", "shared_buffers=${HEXARCH_PG_SHARED_BUFFERS:-512MB}", "-c", "synchronous_commit=on"]
 
+  # Search engine (Apache 2.0). Not published on the LAN: only the hexarch container can reach it.
+  # If it is stopped or removed, HexArch falls back to its built-in search automatically.
+  opensearch:
+    image: opensearchproject/opensearch:2.17.1
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"      # safe only because the port is not published
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_JAVA_OPTS: "-Xms${HEXARCH_SEARCH_HEAP:-1g} -Xmx${HEXARCH_SEARCH_HEAP:-1g}"
+      bootstrap.memory_lock: "false"
+      cluster.routing.allocation.disk.threshold_enabled: "false"
+    ulimits:
+      nofile: {soft: 65536, hard: 65536}
+    volumes:
+      - searchdata:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:9200/_cluster/health | grep -qE '\"status\":\"(green|yellow)\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
   hexarch:
     image: ${HEXARCH_IMAGE:-hexarch:1.2.0}
     build:
@@ -36,6 +58,7 @@ services:
       HEXARCH_PUBLIC_HOST: ${HEXARCH_PUBLIC_HOST:-localhost}
       HEXARCH_ROLE: ${HEXARCH_ROLE:-active}
       HEXARCH_CONTAINER: "1"
+      HEXARCH_OPENSEARCH_URL: http://opensearch:9200
       HEXARCH_METRICS_TOKEN: ${HEXARCH_METRICS_TOKEN:-}
     cap_add: [NET_BIND_SERVICE]   # lets the unprivileged process serve NTP on UDP 123
     ports:
@@ -56,6 +79,7 @@ services:
     stop_grace_period: 60s
 
 volumes:
+  searchdata:
   pgdata:
   state:
   config:

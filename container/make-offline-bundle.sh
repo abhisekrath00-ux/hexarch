@@ -10,9 +10,9 @@ cd "$(dirname "$0")"
 OUT="hexarch-offline"
 rm -rf "$OUT"; mkdir -p "$OUT/images"
 docker build -f Dockerfile -t "hexarch:$VER" ..
-for img in postgres:16-alpine prom/prometheus:v2.54.1 grafana/grafana-oss:11.2.0; do docker pull "$img"; done
+for img in postgres:16-alpine opensearchproject/opensearch:2.17.1 prom/prometheus:v2.54.1 grafana/grafana-oss:11.2.0; do docker pull "$img"; done
 docker save "hexarch:$VER" | gzip >"$OUT/images/hexarch.tar.gz"
-docker save postgres:16-alpine | gzip >"$OUT/images/postgres.tar.gz"
+docker save postgres:16-alpine opensearchproject/opensearch:2.17.1 | gzip >"$OUT/images/postgres.tar.gz"
 docker save prom/prometheus:v2.54.1 grafana/grafana-oss:11.2.0 | gzip >"$OUT/images/monitoring.tar.gz"
 echo "hexarch:$VER" >"$OUT/images/IMAGE_NAME"
 cp -r docker-compose.yml docker-compose.hardware.yml docker-compose.monitoring.yml monitoring .env.example hexarch-setup.sh install-container.sh "$OUT/"

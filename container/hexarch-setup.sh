@@ -60,6 +60,13 @@ if [ $HAVE_DOCKER = 1 ]; then
   if docker info >/dev/null 2>&1 || $SUDO docker info >/dev/null 2>&1; then ok "docker daemon is running"; DAEMON=1; else bad "docker daemon is not running"; fi
 fi
 
+say "Search engine host settings"
+MAPC=$(cat /proc/sys/vm/max_map_count 2>/dev/null || echo 0)
+NEED_MAPC=0
+if [ "$MAPC" -ge 262144 ] 2>/dev/null; then ok "vm.max_map_count=$MAPC (OpenSearch needs 262144)"; else NEED_MAPC=1; warn "vm.max_map_count=$MAPC is too low for OpenSearch: will be raised to 262144"; fi
+MEMKB=$(awk '/MemTotal/{print $2}' /proc/meminfo 2>/dev/null || echo 0)
+if [ "$MEMKB" -ge 3500000 ] 2>/dev/null; then ok "memory $((MEMKB/1024)) MB"; else warn "memory $((MEMKB/1024)) MB: OpenSearch needs about 2 GB. Set HEXARCH_SEARCH_HEAP=512m in .env or stop the opensearch service; search then uses the built-in engine"; fi
+
 say "Images"
 IMGS=0
 if ls images/*.tar.gz >/dev/null 2>&1; then ok "offline images found: $(ls images/*.tar.gz | wc -l) file(s)"; IMGS=1
@@ -182,6 +189,11 @@ FILES=(-f docker-compose.yml); [ "$MON" = 1 ] && FILES+=(-f docker-compose.monit
 $SUDO test -n "$(grep '^HEXARCH_IMAGE=' .env)" || true
 
 # ---------------- images and start ----------------
+if [ "${NEED_MAPC:-0}" = 1 ]; then
+  fix "raising vm.max_map_count to 262144 (and keeping it after reboot)"
+  $SUDO sysctl -w vm.max_map_count=262144 >/dev/null 2>&1 || warn "could not set vm.max_map_count; OpenSearch may not start (search falls back to the built-in engine)"
+  echo 'vm.max_map_count=262144' | $SUDO tee /etc/sysctl.d/99-hexarch-opensearch.conf >/dev/null 2>&1 || true
+fi
 say "Starting HexArch"
 if ls images/*.tar.gz >/dev/null 2>&1; then
   for f in images/*.tar.gz; do fix "loading $f"; gunzip -c "$f" | $SUDO docker load >/dev/null; done
