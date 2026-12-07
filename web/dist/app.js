@@ -63,7 +63,7 @@ function bars(data, w = 520, h = 140) {
 /* ---------- shell ---------- */
 const PAGES = [
   ['dashboard', 'Dashboard', 'dashboard'], ['enclosure', 'Enclosure', 'enclosure'], ['sets', 'Storage sets', 'sets'], ['files', 'Files', 'folder'], ['search', 'Search', 'search'],
-  ['alerts', 'Alerts', 'alerts'], ['jobs', 'Jobs', 'jobs'], ['policies', 'Policies', 'policies'], ['ingest', 'Ingest', 'ingest'], ['users', 'Users', 'users'], ['audit', 'Audit log', 'audit'], ['ha', 'High availability', 'ha'], ['keys', 'Encryption', 'keys'], ['settings', 'Settings', 'settings']
+  ['alerts', 'Alerts', 'alerts'], ['jobs', 'Jobs', 'jobs'], ['policies', 'Policies', 'policies'], ['ingest', 'Ingest', 'ingest'], ['users', 'Users', 'users'], ['network', 'Network and time', 'ha'], ['logs', 'Logs and metrics', 'audit'], ['audit', 'Audit log', 'audit'], ['ha', 'High availability', 'ha'], ['keys', 'Encryption', 'keys'], ['settings', 'Settings', 'settings']
 ];
 function theme(t) { document.documentElement.dataset.theme = t; localStorage.setItem('hx-theme', t) }
 theme(localStorage.getItem('hx-theme') || 'dark');
@@ -83,7 +83,7 @@ async function render() {
       <div style="text-align:center;margin-top:14px;font-size:12px" class="mut">${st.org ? esc(st.org) + ' · ' : ''}node ${esc(st.node || '')} · v${esc(st.version || '')}</div></form></div>`;
     $('#lf').onsubmit = guard(async e => {
       e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
-      if (st.needs_setup) await api('POST', '/setup', f, { quiet: true });
+      if (st.needs_setup) { await api('POST', '/setup', f, { quiet: true }); localStorage.setItem('hx-first', '1'); S.page = 'network' }
       await api('POST', '/auth/login', { name: f.name, password: f.password }, { quiet: true });
       S.me = await api('GET', '/me'); render();
     });
@@ -278,6 +278,65 @@ PAGE.users = async el => {
   const tk = async () => { const t = (await GET('/me/tokens')) || []; $('#tk', el).innerHTML = t.map(x => `<div class="row"><span class="mono">${esc(x.name)}</span><span class="mut">${ago(x.last_used)}</span><button class="btn sm" data-x="${x.id}">Delete</button></div>`).join('') || '<span class="mut">None.</span>'; el.querySelectorAll('[data-x]').forEach(b => b.onclick = guard(async () => { await DEL('/me/tokens/' + b.dataset.x); tk() })) }; tk();
   $('#mt', el).onclick = guard(async () => { const n = prompt('Token name:'); if (!n) return; const r = await POST('/me/tokens', { name: n }); modal(`<h2 style="margin-top:0">Copy your token now</h2><div class="mono" style="word-break:break-all;padding:10px;background:var(--inp);border-radius:10px">${esc(r.token)}</div><div class="mut" style="margin-top:8px">It is shown once. Use it as: Authorization: Bearer TOKEN</div>`); tk() });
   await userMgr($('#um', el)); await roleMgr($('#rl', el));
+};
+/* ---------- network, time, logs ---------- */
+PAGE.network = async el => {
+  const [n, t] = await Promise.all([GET('/network'), GET('/time')]);
+  const cur = (n.interfaces || []).find(i => (i.addresses || []).length && i.up) || (n.interfaces || [])[0] || {};
+  const d = n.desired || {};
+  const first = localStorage.getItem('hx-first') === '1';
+  const dhcp = n.any_dhcp ? '<div class="banner WARNING" style="margin-bottom:12px">An address on this server comes from DHCP. This archive is meant for a fixed address: set one below.</div>' : '';
+  const intro = first ? '<div class="banner INFO" style="margin-bottom:12px"><b>First-run setup, step 2:</b> give this server a fixed IP address. HexArch never uses DHCP.</div>' : '';
+  el.innerHTML = `${intro}${dhcp}
+  <div class="grid2">
+  <div class="card"><h3>Static IP address</h3>
+    <div class="mut" style="margin-bottom:8px">Network manager: <b>${esc(n.manager)}</b>${n.in_container ? ', running in a container: the change is saved and a host script is generated.' : ''}</div>
+    <label>Interface</label><select id="if" style="width:100%">${(n.interfaces || []).map(i => `<option value="${esc(i.name)}" ${(d.interface || cur.name) === i.name ? 'selected' : ''}>${esc(i.name)}  ${esc(i.mac)}  ${(i.addresses || []).map(a => a.cidr).join(', ')}${i.up ? '' : ' (down)'}</option>`).join('')}</select>
+    <label>IP address with prefix</label><input id="ad" style="width:100%" placeholder="192.168.10.20/24" value="${esc(d.address || ((cur.addresses || [])[0] || {}).cidr || '')}">
+    <label>Gateway (leave empty for an isolated network)</label><input id="gw" style="width:100%" value="${esc(d.gateway || n.gateway || '')}">
+    <label>DNS servers, comma separated (optional)</label><input id="dn" style="width:100%" value="${esc((d.dns || n.dns || []).join(', '))}">
+    <label>MTU (optional)</label><input id="mt" style="width:100%" value="${d.mtu || ''}">
+    <div class="row" style="margin-top:14px"><button class="btn" id="pv">Preview</button><button class="btn pri" id="ap">Apply</button>${first ? '<button class="btn" id="sk">Skip for now</button>' : ''}</div>
+    <div class="mut" style="margin-top:10px">Apply keeps the old settings if you do not confirm within 90 seconds, so a wrong address cannot lock you out.</div>
+    <div id="pvo"></div>
+    ${n.pending ? `<div class="banner WARNING" style="margin-top:12px">Change to ${esc(n.pending.address)} applied. Confirm within ${n.pending_seconds_left} s or it is rolled back. <button class="btn sm" id="cf">Confirm, keep it</button></div>` : ''}
+  </div>
+  <div class="card"><h3>Current network</h3>
+    <table><tr><th>Interface</th><th>MAC</th><th>Addresses</th><th></th></tr>${(n.interfaces || []).map(i => `<tr><td><b>${esc(i.name)}</b></td><td class="mono mut">${esc(i.mac)}</td><td class="mono">${(i.addresses || []).map(a => esc(a.cidr) + (a.dhcp_lease ? ' <span class="pill WARNING">DHCP</span>' : '')).join('<br>') || '-'}</td><td><span class="pill ${i.up ? 'OK' : 'CRITICAL'}">${i.up ? 'up' : 'down'}</span></td></tr>`).join('')}</table>
+    <div class="mut" style="margin-top:10px">Gateway ${esc(n.gateway || '-')} &middot; DNS ${esc((n.dns || []).join(', ') || '-')} &middot; Host ${esc(n.hostname)}</div>
+    <div class="mut" style="margin-top:10px">Several network cards: use one for the ingest and user network and one for the storage or standby link. Configure each interface here in turn. A standby server needs its own fixed address.</div>
+  </div></div>
+  <div class="card" style="margin-top:16px"><h3>Time</h3>
+    <div class="mut" style="margin-bottom:10px">Offline network: choose where the server gets its time. ${t.synced ? '<span class="pill OK">clock ok</span>' : '<span class="pill WARNING">check clock</span>'} ${t.mode === 'ntp' ? 'Offset ' + (t.offset_s * 1000).toFixed(1) + ' ms, ' + t.servers_reachable + ' server(s) reachable.' : ''} ${t.clock_jump_detected ? '<span class="pill WARNING">clock was stepped</span>' : ''}</div>
+    <div class="row" style="gap:20px;align-items:flex-start;flex-wrap:wrap"><div style="flex:1;min-width:300px">
+      <label class="row" style="gap:8px"><input type="radio" name="tm" value="host" ${t.mode === 'host' ? 'checked' : ''}> <span><b>Use the host clock</b><br><span class="mut">No external time source. HexArch warns if the clock jumps.</span></span></label>
+      <label class="row" style="gap:8px;margin-top:10px"><input type="radio" name="tm" value="ntp" ${t.mode === 'ntp' ? 'checked' : ''}> <span><b>Follow an NTP server on the network</b><br><span class="mut">HexArch measures the drift and alerts. chrony or w32time does the correction.</span></span></label>
+      <input id="ns" style="width:100%;margin-top:6px" placeholder="10.0.0.5, 10.0.0.6" value="${esc((t.servers || []).join(', '))}"></div>
+    <div style="flex:1;min-width:300px"><label class="row" style="gap:8px"><input type="checkbox" id="se" ${t.ntp_server_enabled ? 'checked' : ''}> <span><b>Run the built-in NTP server</b><br><span class="mut">Other machines on the air-gapped network can use this server as their time source (UDP 123). ${t.ntp_server_addr ? 'Listening on ' + esc(t.ntp_server_addr) + ', stratum ' + t.ntp_server_stratum + ', ' + t.ntp_requests_served + ' requests served.' : ''}</span></span></label>
+    <a id="ch" class="mut" style="cursor:pointer">Show chrony configuration</a></div></div>
+    <div class="row" style="margin-top:14px"><button class="btn pri" id="st">Save time settings</button></div></div>`;
+  const body = () => ({ interface: $('#if', el).value, address: $('#ad', el).value.trim(), gateway: $('#gw', el).value.trim(), dns: $('#dn', el).value.split(',').map(x => x.trim()).filter(Boolean), mtu: +$('#mt', el).value || 0 });
+  $('#pv', el).onclick = guard(async () => { const r = await POST('/network/validate', body()); $('#pvo', el).innerHTML = '<pre class="mono" style="white-space:pre-wrap;margin-top:12px">' + esc(Object.entries(r.files || {}).map(([k, v]) => '# ' + k + '\n' + v).join('\n') + (r.commands || []).join('\n') + (n.in_container ? '\n' + r.container_script : '')) + '</pre>' });
+  $('#ap', el).onclick = guard(async () => { if (!confirm('Apply this static address? If you cannot reach the server on the new address you have 90 seconds before it rolls back.')) return; const r = await POST('/network/apply', body()); localStorage.removeItem('hx-first'); if (r.host_script) { modal('<h2 style="margin-top:0">Run this on the Docker host</h2><pre class="mono" style="white-space:pre-wrap">' + esc(r.host_script) + '</pre>') } else toast('Applied. Confirm the change from the new address.'); draw() });
+  const cf = $('#cf', el); if (cf) cf.onclick = guard(async () => { await POST('/network/confirm'); toast('Network settings kept'); draw() });
+  const sk = $('#sk', el); if (sk) sk.onclick = () => { localStorage.removeItem('hx-first'); S.page = 'dashboard'; render() };
+  $('#st', el).onclick = guard(async () => { await PUT('/time', { mode: el.querySelector('[name=tm]:checked').value, servers: $('#ns', el).value.split(',').map(x => x.trim()).filter(Boolean), ntp_server_enabled: $('#se', el).checked }); toast('Time settings saved'); draw() });
+  $('#ch', el).onclick = guard(async () => { const r = await fetch('/api/v1/time/chrony', { headers: { 'X-HexArch': '1' }, credentials: 'same-origin' }); modal('<h2 style="margin-top:0">chrony.conf</h2><pre class="mono">' + esc(await r.text()) + '</pre>') });
+};
+
+PAGE.logs = async el => {
+  const lv = S.logLevel || '', q = S.logQ || '';
+  const [rows, hist, host] = await Promise.all([GET('/logs', { q, level: lv, limit: 300 }), GET('/logs/histogram', { hours: 24, bucket_minutes: 60 }), GET('/host')]);
+  const mx = Math.max(1, ...(hist || []).map(b => b.info + b.warning + b.critical));
+  const bars = (hist || []).map((b, i) => { const w = 100 / hist.length, h1 = b.info / mx * 80, h2 = b.warning / mx * 80, h3 = b.critical / mx * 80; return `<g><title>${new Date(b.ts * 1000).toLocaleTimeString()}: ${b.info} info, ${b.warning} warning, ${b.critical} critical</title><rect x="${i * w + .3}%" width="${w - .6}%" y="${80 - h1 - h2 - h3}" height="${h3}" fill="var(--bad,#e5484d)"/><rect x="${i * w + .3}%" width="${w - .6}%" y="${80 - h1 - h2}" height="${h2}" fill="#e5a50a"/><rect x="${i * w + .3}%" width="${w - .6}%" y="${80 - h1}" height="${h1}" fill="var(--pri)"/></g>` }).join('');
+  const temps = Object.entries(host.temps_c || {}).map(([k, v]) => `<span class="pill ${v > 75 ? 'WARNING' : 'OK'}">${esc(k)} ${v.toFixed(0)} C</span>`).join(' ') || '<span class="mut">no sensors exposed by this machine</span>';
+  el.innerHTML = `<div class="grid2"><div class="card"><h3>Log lines, last 24 hours</h3><svg viewBox="0 0 100 80" preserveAspectRatio="none" width="100%" height="120" style="display:block">${bars}</svg><div class="mut" style="margin-top:6px"><span style="color:var(--pri)">info</span> &middot; <span style="color:#e5a50a">warning</span> &middot; <span style="color:#e5484d">critical</span></div></div>
+  <div class="card"><h3>Server</h3><div class="row" style="gap:24px;flex-wrap:wrap"><div><div class="mut">Load</div><b>${host.load1.toFixed(2)}</b> <span class="mut">of ${host.cpus} CPUs</span></div><div><div class="mut">Memory free</div><b>${host.mem_available_mb} MB</b> <span class="mut">of ${host.mem_total_mb}</span></div><div><div class="mut">Uptime</div><b>${Math.floor(host.uptime_s / 3600)} h</b></div></div><div style="margin-top:10px">${temps}</div><div class="mut" style="margin-top:10px">Prometheus: scrape <span class="mono">/api/v1/metrics</span> with an API token. Ready-made Prometheus and Grafana containers are in container/monitoring.</div></div></div>
+  <div class="card" style="margin-top:16px"><div class="row" style="margin-bottom:10px"><input id="q" placeholder="Search the log" value="${esc(q)}" style="flex:1"><select id="lv"><option value="">all levels</option><option ${lv === 'WARNING' ? 'selected' : ''} value="WARNING">warning and above</option><option ${lv === 'CRITICAL' ? 'selected' : ''} value="CRITICAL">critical only</option></select><button class="btn" id="go">Search</button><button class="btn" id="ex">Download</button></div>
+  <table><tr><th style="width:170px">Time</th><th style="width:90px">Level</th><th>Message</th></tr>${(rows || []).map(r => `<tr><td class="mut">${new Date(r.ts * 1000).toLocaleString()}</td><td><span class="pill ${r.level === 'INFO' ? 'INFO' : r.level}">${r.level.toLowerCase()}</span></td><td class="mono" style="white-space:pre-wrap">${esc(r.message)}</td></tr>`).join('') || '<tr><td colspan=3 class="mut">No matching log lines.</td></tr>'}</table></div>`;
+  $('#go', el).onclick = () => { S.logQ = $('#q', el).value; S.logLevel = $('#lv', el).value; draw() };
+  $('#q', el).onkeydown = e => { if (e.key === 'Enter') $('#go', el).click() };
+  $('#ex', el).onclick = () => { const t = (rows || []).map(r => new Date(r.ts * 1000).toISOString() + ' ' + r.level + ' ' + r.message).join('\n'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/plain' })); a.download = 'hexarch-log.txt'; a.click() };
 };
 PAGE.audit = async el => {
   const [a, v] = await Promise.all([GET('/audit', { limit: 200 }), GET('/audit/verify')]); a.records = a.records || [];
