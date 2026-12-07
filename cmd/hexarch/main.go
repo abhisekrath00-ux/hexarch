@@ -44,6 +44,10 @@ func main() {
 		lab(os.Args[2:])
 		return
 	}
+	if cmd == "bench" {
+		bench(os.Args[2:])
+		return
+	}
 	if cmd == "netcfg" {
 		runNetcfg(os.Args[2:])
 		return
@@ -113,6 +117,7 @@ func usage() {
   hexarch serve               run the server (web UI + API + ingest)
   hexarch menu                interactive admin menu
   hexarch lab                 demo with simulated disks (no hardware)
+  hexarch bench -dir A,B,C    measure disk and archive throughput against a target (default 200 Mbps)
   hexarch status              node, disks, sets, alerts
   hexarch user add NAME ROLE  create a user (role admin|standard|auditor); password is prompted
   hexarch user reset NAME     reset a password

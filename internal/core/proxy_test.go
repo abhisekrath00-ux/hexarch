@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func ffmpegOrSkip(t *testing.T) string {
@@ -79,6 +80,12 @@ func TestVideoAudioProxies(t *testing.T) {
 	}
 	if mj, _ := a.ProxyPaths(fj); fileSize(mj) != 0 {
 		t.Fatal("partial proxy left behind")
+	}
+	for i := 0; i < 200; i++ { // let the background worker finish its own run first
+		if st := a.ProxyStatusNow(); st.Queued == 0 && st.Working == 0 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 	if ents, _ := os.ReadDir(a.proxyDir()); func() bool {
 		for _, e := range ents {
