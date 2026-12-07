@@ -235,6 +235,7 @@ func (a *App) Start() {
 	a.Go(a.maintenanceLoop)
 	a.Go(a.jobRunner)
 	a.Go(a.haLoop)
+	a.Go(a.hotFolderLoop)
 }
 
 // recoverOnStart clears stale temp files and resumes interrupted jobs.

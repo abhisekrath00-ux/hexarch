@@ -69,7 +69,7 @@ CREATE TABLE IF NOT EXISTS recent_searches(user_id INTEGER, q TEXT, ts INTEGER);
 CREATE TABLE IF NOT EXISTS orphans(path TEXT, disk_id TEXT, size INTEGER, found INTEGER, state TEXT DEFAULT 'new', PRIMARY KEY(path, disk_id));
 CREATE TABLE IF NOT EXISTS metrics(ts INTEGER, k TEXT, v REAL);
 CREATE INDEX IF NOT EXISTS idx_metrics ON metrics(k, ts);
-CREATE TABLE IF NOT EXISTS ingest_creds(endpoint TEXT, user TEXT, pass_hash TEXT, PRIMARY KEY(endpoint, user));
+CREATE TABLE IF NOT EXISTS ingest_creds(endpoint TEXT, user TEXT, pass_hash TEXT, project TEXT DEFAULT "", PRIMARY KEY(endpoint, user));
 `
 
 // DB wraps the catalog database.
