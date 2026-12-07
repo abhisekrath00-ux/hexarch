@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0
+- Encryption page is now a full setup from the browser: set a password (or split key), choose "encrypt all new files", change the password later, download the key ring backup, see how many files are encrypted. Encryption stays off by default.
+- New API: GET /keys/overview, PUT /keys/default, POST /keys/passphrase, GET /keys/backup.
+- Changing the password re-wraps the data key only. No file is re-encrypted.
+- Tested: full flow in headless Chrome (set up, upload, lock, read refused, unlock, change password, read again). Not tested: real hardware.
+
 ## 1.6.0
 - RFP re-check, clause by clause: docs/RFP-COMPLIANCE.md.
 - `hexarch import`: resumable bulk import of existing data (the old 10 TB), keeps capture dates and optionally folders.

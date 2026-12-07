@@ -1026,6 +1026,44 @@ func (s *Server) table() []Route {
 		}
 		c.done()
 	}, "", "{secret: [passphrase] or [share, share, ...]}")
+	add("GET", "/keys/overview", Admin, "Encryption", "Encryption page data: key ring status, whether all new files are encrypted, policies that encrypt, counts.", func(c *Ctx) { c.ok(a.EncryptionOverview()) })
+	add("PUT", "/keys/default", Admin, "Encryption", "Encrypt all new files (on=true, needs an unlocked key ring) or only files matching a policy with Encrypt (on=false). Existing files are not changed.", func(c *Ctx) {
+		var b struct {
+			On bool `json:"on"`
+		}
+		if !c.in(&b) {
+			return
+		}
+		if err := a.SetEncryptionDefault(b.On, c.uname()); err != nil {
+			c.bad(err)
+			return
+		}
+		c.done()
+	}, "", "{on}")
+	add("POST", "/keys/passphrase", Admin, "Encryption", "Change the passphrase (passphrase key ring). Needs the current one. Files are not re-encrypted.", func(c *Ctx) {
+		var b struct {
+			Current string `json:"current"`
+			New     string `json:"new"`
+		}
+		if !c.in(&b) {
+			return
+		}
+		if err := a.ChangePassphrase(b.Current, b.New, c.uname()); err != nil {
+			c.bad(err)
+			return
+		}
+		c.done()
+	}, "", "{current, new}")
+	add("GET", "/keys/backup", Admin, "Encryption", "Download the key ring file (the wrapped data key). Safe to store: it is useless without the passphrase or shares.", func(c *Ctx) {
+		b, err := a.KeyringBackup(c.uname())
+		if err != nil {
+			c.bad(err)
+			return
+		}
+		c.W.Header().Set("Content-Type", "application/json")
+		c.W.Header().Set("Content-Disposition", `attachment; filename="hexarch-keyring.json"`)
+		c.W.Write(b)
+	})
 	add("POST", "/keys/lock", Admin, "Encryption", "Lock the key ring (encrypted files become unreadable until unlock).", func(c *Ctx) { a.LockKeys(c.uname()); c.done() })
 	add("GET", "/bitlocker", Admin, "Encryption", "Which disks have a stored BitLocker recovery key.", func(c *Ctx) { c.ok(a.BitLockerStored()) })
 	add("PUT", "/bitlocker/{id}", Admin, "Encryption", "Store a BitLocker recovery key for a disk (encrypted at rest).", func(c *Ctx) {

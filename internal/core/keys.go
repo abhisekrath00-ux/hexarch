@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -104,6 +105,78 @@ func (a *App) UnlockKeys(secret []string, user string) error {
 	a.ClearAlert("keys.locked")
 	a.Audit(user, "", "keys.unlock", kr.KeyID, "ok", "")
 	return nil
+}
+
+// ChangePassphrase sets a new passphrase. The old one is checked first. Files are not re-encrypted.
+// Disks that are offline keep the old key ring file until they are back and rewritten.
+func (a *App) ChangePassphrase(current, next, user string) error {
+	a.mu.RLock()
+	kr := a.keyring
+	a.mu.RUnlock()
+	if kr == nil {
+		return errors.New("no key ring: set up encryption first")
+	}
+	dk, err := kr.Unlock([]string{current})
+	if err != nil {
+		a.Audit(user, "", "keys.passphrase", kr.KeyID, "fail", "wrong current passphrase")
+		return errors.New("the current passphrase is wrong")
+	}
+	nk, err := kr.RewrapPassphrase(dk, next)
+	if err != nil {
+		return err
+	}
+	a.DB.SetMeta("keyring", string(nk.JSON()))
+	a.mu.Lock()
+	a.keyring, a.dk = nk, dk
+	a.mu.Unlock()
+	a.writeKeyringToDisks()
+	a.Audit(user, "", "keys.passphrase", nk.KeyID, "ok", "passphrase changed")
+	return nil
+}
+
+// KeyringBackup returns the key ring file. It holds only the wrapped data key: useless without the passphrase or shares.
+func (a *App) KeyringBackup(user string) ([]byte, error) {
+	kr := a.keyringJSON()
+	if kr == nil {
+		return nil, errors.New("no key ring yet")
+	}
+	a.Audit(user, "", "keys.backup", "", "ok", "key ring file downloaded")
+	return kr, nil
+}
+
+// EncryptionDefault says whether every new file is encrypted (setting encryption_mode).
+func (a *App) EncryptionDefault() bool {
+	m := a.DB.Setting("encryption_mode")
+	return m == "M2" || m == "M1+M2"
+}
+
+// SetEncryptionDefault turns encryption of all new files on or off. Turning it on needs an unlocked key ring.
+// Existing files keep the form they were stored in.
+func (a *App) SetEncryptionDefault(on bool, user string) error {
+	if on {
+		if _, _, err := a.dataKey(); err != nil {
+			return errors.New("set up the key ring and unlock it first")
+		}
+		a.DB.SetSetting("encryption_mode", "M2")
+	} else {
+		a.DB.SetSetting("encryption_mode", "M0")
+	}
+	a.Audit(user, "", "keys.default", "", "ok", fmt.Sprintf("encrypt all new files = %v", on))
+	return nil
+}
+
+// EncryptionOverview is the data for the Encryption page.
+func (a *App) EncryptionOverview() map[string]any {
+	var enc, total int64
+	a.DB.QueryRow(`SELECT count(*) FROM files WHERE deleted=0 AND is_current=1`).Scan(&total)
+	a.DB.QueryRow(`SELECT count(*) FROM files WHERE deleted=0 AND is_current=1 AND enc=1`).Scan(&enc)
+	pol := []string{}
+	for _, p := range a.ListPolicies() {
+		if p.Encrypt && p.Enabled {
+			pol = append(pol, p.Name)
+		}
+	}
+	return map[string]any{"status": a.KeyStatus(), "encrypt_all_new": a.EncryptionDefault(), "policies": pol, "encrypted_files": enc, "total_files": total}
 }
 
 func (a *App) LockKeys(user string) {

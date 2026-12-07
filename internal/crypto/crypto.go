@@ -407,6 +407,34 @@ func (k *Keyring) Unlock(secret []string) ([]byte, error) {
 	return dk, nil
 }
 
+// RewrapPassphrase returns a copy of a passphrase keyring that is unlocked by newPass.
+// The data key and key id stay the same, so no file has to be re-encrypted.
+func (k *Keyring) RewrapPassphrase(dk []byte, newPass string) (*Keyring, error) {
+	if k.Mode != "passphrase" {
+		return nil, errors.New("only a passphrase key ring can change its passphrase")
+	}
+	if len(newPass) < 10 {
+		return nil, errors.New("passphrase must be at least 10 characters")
+	}
+	id, err := k.ID()
+	if err != nil {
+		return nil, err
+	}
+	salt := make([]byte, 16)
+	rand.Read(salt)
+	kek, err := scrypt.Key([]byte(newPass), salt, 1<<15, 8, 1, 32)
+	if err != nil {
+		return nil, err
+	}
+	w, err := wrapDK(kek, dk, id)
+	if err != nil {
+		return nil, err
+	}
+	nk := *k
+	nk.Salt, nk.N, nk.WrappedDK = hex.EncodeToString(salt), 1<<15, w
+	return &nk, nil
+}
+
 func (k *Keyring) JSON() []byte { b, _ := json.MarshalIndent(k, "", "  "); return b }
 
 func ParseKeyring(b []byte) (*Keyring, error) {
