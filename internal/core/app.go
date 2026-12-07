@@ -263,6 +263,7 @@ func (a *App) Start() {
 	a.Go(a.hostLoop)
 	a.Go(a.timeLoop)
 	a.startLogStore()
+	a.backupLoop()
 }
 
 // recoverOnStart clears stale temp files and resumes interrupted jobs.

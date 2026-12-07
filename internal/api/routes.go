@@ -667,6 +667,29 @@ func (s *Server) table() []Route {
 		a.Audit(c.uname(), c.ip(), "search.reindex", "opensearch", "started", "")
 		c.done()
 	})
+	add("GET", "/backup", Admin, "Backup", "Status of the data backup to the external drive (target, last run, counts).", func(c *Ctx) { c.ok(a.BackupStatus()) })
+	add("POST", "/backup/run", Admin, "Backup", "Start a data backup now (incremental, verified). Needs setting backup_target pointing at a mounted external drive.", func(c *Ctx) {
+		if err := a.RunBackup(c.uname()); err != nil {
+			c.bad(err)
+			return
+		}
+		c.done()
+	})
+	add("POST", "/backup/verify", Admin, "Backup", "Re-read the backup drive and check every file against the catalog.", func(c *Ctx) {
+		n, bad, first, err := a.BackupVerify()
+		if err != nil {
+			c.bad(err)
+			return
+		}
+		c.ok(map[string]any{"checked": n, "bad": bad, "first_problem": first})
+	})
+	add("POST", "/backup/restore/{id}", Admin, "Backup", "Restore one file from the backup drive onto its set when no good copy is left on the archive disks.", func(c *Ctx) {
+		if err := a.RestoreFromBackup(c.id(), c.uname()); err != nil {
+			c.bad(err)
+			return
+		}
+		c.done()
+	})
 	add("GET", "/webhooks", Admin, "Integration", "List outbound webhooks.", func(c *Ctx) { c.ok(a.ListWebhooks()) })
 	add("POST", "/webhooks", Admin, "Integration", "Create a webhook. Events are sent as signed JSON (header X-HexArch-Signature: sha256=HMAC of the body with the secret). The secret is returned once.", func(c *Ctx) {
 		var b struct{ Name, URL, Events string }
