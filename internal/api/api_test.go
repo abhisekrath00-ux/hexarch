@@ -174,8 +174,7 @@ func TestAPIEndToEnd(t *testing.T) {
 		t.Fatalf("complete %d %s", code, b)
 	}
 	// trash and restore
-	c.must(200, "DELETE", "/api/v1/files/"+id, nil)
-	c.must(200, "POST", "/api/v1/files/"+id+"/restore", nil)
+	c.must(409, "DELETE", "/api/v1/files/"+id, nil) // direct delete is gone
 	c.must(200, "PUT", "/api/v1/files/"+id+"/tags", map[string]any{"tags": []string{"x"}})
 
 	// RBAC: standard user without grant can't see project; auditor can't write

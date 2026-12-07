@@ -413,7 +413,9 @@ func (a *App) haLoop(ctx context.Context) {
 			if every > 0 && now()-a.DB.MetaInt("last_catalog_backup") >= every && len(a.ListDisks(false)) > 0 {
 				a.BackupCatalog("system")
 			}
-			a.PurgeTrash(false, "system")
+			if a.DB.SettingBool("trash_auto_purge") {
+				a.PurgeTrash(false, "system")
+			}
 			a.pollSMART()
 		}
 	}

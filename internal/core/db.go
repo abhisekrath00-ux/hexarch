@@ -67,6 +67,10 @@ CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT,
   state TEXT DEFAULT 'queued', total_files INTEGER DEFAULT 0, files_done INTEGER DEFAULT 0, total_bytes INTEGER DEFAULT 0, bytes_done INTEGER DEFAULT 0,
   errors INTEGER DEFAULT 0, params TEXT DEFAULT '{}', report TEXT DEFAULT '', created INTEGER, started INTEGER DEFAULT 0, finished INTEGER DEFAULT 0, message TEXT DEFAULT '', created_by TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS token_scopes(token_id INTEGER PRIMARY KEY, scope TEXT DEFAULT 'full', expires INTEGER DEFAULT 0, projects TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS delete_requests(id INTEGER PRIMARY KEY AUTOINCREMENT, file_id TEXT, name TEXT, project TEXT, requested_by TEXT, reason TEXT, requested_at INTEGER,
+  state TEXT DEFAULT 'pending', approved_by TEXT DEFAULT '', approve_note TEXT DEFAULT '', approved_at INTEGER DEFAULT 0, executed_by TEXT DEFAULT '', executed_at INTEGER DEFAULT 0,
+  closed_by TEXT DEFAULT '', closed_note TEXT DEFAULT '');
+CREATE INDEX IF NOT EXISTS idx_delreq_state ON delete_requests(state);
 CREATE TABLE IF NOT EXISTS webhooks(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, url TEXT, secret TEXT, events TEXT DEFAULT '*', enabled INTEGER DEFAULT 1, created INTEGER,
   last_at INTEGER DEFAULT 0, last_status TEXT DEFAULT '', failures INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS bitlocker_keys(disk_id TEXT PRIMARY KEY, sealed TEXT, created INTEGER, note TEXT DEFAULT '');
@@ -226,6 +230,8 @@ var Defaults = map[string]string{
 	"opensearch_url":                 "",
 	"opensearch_user":                "",
 	"opensearch_password":            "",
+	"delete_approval_hours":              "24",
+	"trash_auto_purge":                "false",
 	"proxy_images":                   "true",
 	"proxy_video":                    "true",
 	"proxy_audio":                    "true",

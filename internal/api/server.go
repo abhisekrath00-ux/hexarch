@@ -248,7 +248,7 @@ func permFor(rt Route) string {
 			return "ha.manage"
 		case strings.HasPrefix(p, "/keys"), strings.HasPrefix(p, "/bitlocker"):
 			return "keys.manage"
-		case strings.HasPrefix(p, "/files"), strings.HasPrefix(p, "/trash"):
+		case strings.HasPrefix(p, "/files"), strings.HasPrefix(p, "/trash"), strings.HasPrefix(p, "/delete-requests"):
 			return "files.delete"
 		}
 		return "config.manage"

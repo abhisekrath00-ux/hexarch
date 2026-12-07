@@ -412,15 +412,65 @@ func (s *Server) table() []Route {
 	add("GET", "/proxies/status", Any, "Files", "Preview generator status: ffmpeg, queue, done, failed, missing.", func(c *Ctx) { c.ok(a.ProxyStatusNow()) })
 	add("POST", "/proxies/backfill", Admin, "Files", "Queue previews for every video and audio file that has none.", func(c *Ctx) { c.ok(map[string]int{"queued": a.BackfillProxies()}) })
 	add("GET", "/formats", Any, "Files", "Support matrix: every known file extension with its class, preview and searchable-text support. Unknown types are stored as class Other.", func(c *Ctx) { c.ok(a.SupportMatrix()) })
-	add("DELETE", "/files/{id}", Write, "Files", "Move to trash (recoverable until retention ends).", func(c *Ctx) {
-		if _, ok := s.fileFor(c, true); !ok {
+	add("DELETE", "/files/{id}", Write, "Files", "Not a direct delete any more. Deleting needs a request, a super admin approval and a typed confirmation: see POST /files/{id}/delete-request.", func(c *Ctx) {
+		c.fail(409, fmt.Errorf("files are deleted in three steps: POST /files/{id}/delete-request, then a super admin approves and executes it (see /delete-requests)"))
+	})
+	add("POST", "/files/{id}/delete-request", Write, "Deletion", "Step 1 of 3: ask for a file to be deleted. Body: {reason} (at least 10 characters).", func(c *Ctx) {
+		var b struct {
+			Reason string `json:"reason"`
+		}
+		if _, ok := s.fileFor(c, true); !ok || !c.in(&b) {
 			return
 		}
-		if err := a.DeleteFile(c.id(), c.uname()); err != nil {
+		r, err := a.RequestDelete(c.id(), c.uname(), c.ip(), b.Reason)
+		if err != nil {
 			c.bad(err)
 			return
 		}
-		c.done()
+		c.ok(r)
+	})
+	add("GET", "/delete-requests", Any, "Deletion", "List deletion requests. Super admins see all; other users see their own. Filter with state.", func(c *Ctx) {
+		mine := c.uname()
+		if a.Has(c.User, "files.delete") || a.Has(c.User, "audit.read") {
+			mine = ""
+		}
+		c.ok(a.ListDeleteRequests(c.q("state"), mine, 200))
+	}, "state")
+	add("POST", "/delete-requests/{id}/approve", Admin, "Deletion", "Step 2 of 3 (super admin, files.delete): approve. Body: {password, note}. The requester cannot approve their own request when another super admin exists.", func(c *Ctx) {
+		var b struct{ Password, Note string }
+		if !c.in(&b) {
+			return
+		}
+		r, err := a.ApproveDelete(c.num(), c.uname(), c.ip(), b.Password, b.Note)
+		if err != nil {
+			c.bad(err)
+			return
+		}
+		c.ok(r)
+	})
+	add("POST", "/delete-requests/{id}/execute", Admin, "Deletion", "Step 3 of 3 (super admin, files.delete): move the file to the recycle bin. Body: {password, confirm} where confirm is exactly 'DELETE <file name>'.", func(c *Ctx) {
+		var b struct{ Password, Confirm string }
+		if !c.in(&b) {
+			return
+		}
+		r, err := a.ExecuteDelete(c.num(), c.uname(), c.ip(), b.Password, b.Confirm)
+		if err != nil {
+			c.bad(err)
+			return
+		}
+		c.ok(r)
+	})
+	add("POST", "/delete-requests/{id}/close", Write, "Deletion", "Cancel a request (requester) or reject it (super admin). Body: {note}.", func(c *Ctx) {
+		var b struct{ Note string }
+		if !c.in(&b) {
+			return
+		}
+		r, err := a.CloseDelete(c.num(), c.uname(), c.ip(), b.Note, a.Has(c.User, "files.delete"))
+		if err != nil {
+			c.bad(err)
+			return
+		}
+		c.ok(r)
 	})
 	add("POST", "/files/{id}/restore", Write, "Files", "Restore from trash.", func(c *Ctx) {
 		if _, ok := s.fileFor(c, true); !ok {
@@ -492,8 +542,17 @@ func (s *Server) table() []Route {
 		c.ok(r)
 	}, "q,name,project,doctype,ext,tag,not_tag,device,point,event,user,set,disk,from,to,min_size,max_size,dup,versions,trash,fuzzy,sort,limit,offset")
 	add("GET", "/duplicates", Any, "Files", "Groups of files with identical content.", func(c *Ctx) { c.ok(a.Duplicates()) })
-	add("POST", "/trash/purge", Admin, "Files", "Permanently remove trashed files past retention (force=1: everything in trash).", func(c *Ctx) {
-		c.ok(map[string]any{"purged": a.PurgeTrash(c.q("force") == "1", c.uname())})
+	add("POST", "/trash/purge", Admin, "Deletion", "Permanently remove everything in the recycle bin (super admin, files.delete). Body: {password, confirm} where confirm is exactly 'PURGE <n> FILES'. This cannot be undone.", func(c *Ctx) {
+		var b struct{ Password, Confirm string }
+		if !c.in(&b) {
+			return
+		}
+		n, err := a.PurgeGated(c.uname(), c.ip(), b.Password, b.Confirm)
+		if err != nil {
+			c.bad(err)
+			return
+		}
+		c.ok(map[string]any{"purged": n})
 	}, "force")
 	add("POST", "/download-zip", Any, "Files", "Download several files as a ZIP stream.", func(c *Ctx) {
 		var b struct {
