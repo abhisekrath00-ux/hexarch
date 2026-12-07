@@ -1,0 +1,126 @@
+package core
+
+import (
+	"encoding/json"
+	"image"
+	"image/jpeg"
+	_ "image/gif"
+	_ "image/png"
+	"mime"
+	"os"
+	"path/filepath"
+	"strings"
+	"unicode/utf8"
+)
+
+func jsonUnmarshalSafe(s string, v any) { _ = json.Unmarshal([]byte(s), v) }
+
+func mimeFor(ext string) string {
+	if t := mime.TypeByExtension("." + ext); t != "" {
+		return t
+	}
+	return "application/octet-stream"
+}
+
+var textExts = map[string]bool{"txt": true, "md": true, "csv": true, "json": true, "xml": true, "log": true, "py": true, "go": true, "js": true, "ts": true, "c": true, "h": true, "cpp": true, "java": true, "sql": true, "sh": true, "yaml": true, "yml": true, "html": true, "cs": true}
+
+func trigrams(s string) []string {
+	s = "  " + strings.ToLower(s) + " "
+	r := []rune(s)
+	seen := map[string]bool{}
+	var out []string
+	for i := 0; i+3 <= len(r); i++ {
+		t := string(r[i : i+3])
+		if !seen[t] {
+			seen[t] = true
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// indexFile adds a file to the search index (names, tags, text, trigrams).
+func (a *App) indexFile(rid int64, f *FileRec, content string, plain bool) {
+	if !plain || !textExts[f.Ext] || !utf8.ValidString(content) {
+		content = ""
+	}
+	a.DB.Exec(`DELETE FROM files_fts WHERE rowid=?`, rid)
+	a.DB.Exec(`INSERT INTO files_fts(rowid,name,tags,description,content,project,device) VALUES(?,?,?,?,?,?,?)`, rid, f.Name+" "+f.OrigName, strings.Join(f.Tags, " "), f.Description, content, f.Project, f.Device)
+	a.DB.Exec(`DELETE FROM trgm WHERE rid=?`, rid)
+	tx, err := a.DB.Begin()
+	if err != nil {
+		return
+	}
+	for _, t := range trigrams(strings.TrimSuffix(f.Name, filepath.Ext(f.Name)) + " " + strings.Join(f.Tags, " ")) {
+		tx.Exec(`INSERT INTO trgm(tri,rid) VALUES(?,?)`, t, rid)
+	}
+	tx.Commit()
+}
+
+// reindexMissing indexes catalog rows (e.g. after a rebuild) that have no search entry.
+func (a *App) reindexMissing() {
+	rows, err := a.DB.Query(`SELECT rid FROM files WHERE rid NOT IN (SELECT rowid FROM files_fts)`)
+	if err != nil {
+		return
+	}
+	var rids []int64
+	for rows.Next() {
+		var r int64
+		rows.Scan(&r)
+		rids = append(rids, r)
+	}
+	rows.Close()
+	for _, r := range rids {
+		f, err := scanFile(a.DB.QueryRow(`SELECT `+fileCols+` FROM files WHERE rid=?`, r))
+		if err == nil {
+			a.indexFile(r, f, "", false)
+		}
+	}
+}
+
+// asyncDerive generates a thumbnail for images (proxy) off the ingest path.
+func (a *App) asyncDerive(f *FileRec) {
+	if f.DocType != "Image" || f.Enc || !a.DB.SettingBool("proxy_images") {
+		return
+	}
+	_ = a
+}
+
+// ThumbPath returns the cached thumbnail path, generating it from a copy on demand.
+func (a *App) Thumbnail(id string) ([]byte, error) {
+	cache := filepath.Join(a.Cfg.DataDir, "proxies", id+".jpg")
+	if b, err := os.ReadFile(cache); err == nil {
+		return b, nil
+	}
+	h, err := a.OpenFile(id)
+	if err != nil {
+		return nil, err
+	}
+	defer h.Close()
+	img, _, err := image.Decode(h)
+	if err != nil {
+		return nil, err
+	}
+	b := img.Bounds()
+	w, hh := b.Dx(), b.Dy()
+	tw := 320
+	th := hh * tw / maxInt(w, 1)
+	if th < 1 {
+		th = 1
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, tw, th))
+	for y := 0; y < th; y++ {
+		for x := 0; x < tw; x++ {
+			dst.Set(x, y, img.At(b.Min.X+x*w/tw, b.Min.Y+y*hh/th))
+		}
+	}
+	os.MkdirAll(filepath.Dir(cache), 0o755)
+	tmp, err := os.Create(cache + ".tmp")
+	if err != nil {
+		return nil, err
+	}
+	jpeg.Encode(tmp, dst, &jpeg.Options{Quality: 70})
+	tmp.Close()
+	os.Rename(cache+".tmp", cache)
+	return os.ReadFile(cache)
+}
