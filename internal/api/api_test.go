@@ -1,6 +1,7 @@
 package api
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -132,6 +133,24 @@ func TestAPIEndToEnd(t *testing.T) {
 	code, b = c.do("GET", "/api/v1/files/"+id+"/download", nil, map[string]string{"Range": "bytes=0-12"})
 	if code != 206 || string(b) != "hexarch-data-" {
 		t.Fatalf("range %d %q", code, b)
+	}
+	code, b = c.do("GET", "/api/v1/files/"+id+"/download", nil, map[string]string{"Range": "bytes=-13"})
+	if code != 206 || string(b) != "hexarch-data-" {
+		t.Fatalf("suffix range %d %q", code, b)
+	}
+	code, b = c.do("GET", "/api/v1/files/"+id+"/download", nil, map[string]string{"Range": "bytes=100000-"})
+	if code != 416 {
+		t.Fatalf("range past end must be 416, got %d", code)
+	}
+	code, b = c.do("POST", "/api/v1/download-zip", map[string]any{"ids": []string{id}}, nil)
+	zr, zerr := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	if code != 200 || zerr != nil || len(zr.File) != 1 {
+		t.Fatalf("zip %d %v", code, zerr)
+	}
+	zf, _ := zr.File[0].Open()
+	zb, _ := io.ReadAll(zf)
+	if string(zb) != data {
+		t.Fatal("zip content mismatch")
 	}
 	s := c.must(200, "GET", "/api/v1/search?q=hello", nil)
 	if n, _ := s["total"].(float64); n != 1 {
