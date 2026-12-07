@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.11.0
+Production-grade pass, milestone 2: HA service address, automatic failover, time sync container.
+- Built-in VIP manager: active node holds the floating address, standby releases it. API `GET /ha/vip`, `GET /ha/keepalived`.
+- Optional automatic takeover on the standby: needs peer failures in a row AND a working fence command, otherwise alert only.
+- `container/docker-compose.ha.yml`: chrony container and host networking for the VIP.
+- New doc: HA-VIP.
+
 ## 1.10.0
 Production-grade pass, milestone 1: supply chain and security assurance.
 - Go toolchain pinned to go1.26.11. `govulncheck` on the binary: 0 findings (go1.26.6 had 12 standard library findings).

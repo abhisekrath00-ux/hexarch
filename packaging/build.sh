@@ -2,7 +2,7 @@
 # Build release archives into dist/. Usage: packaging/build.sh [version]
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VER="${1:-1.10.0}"
+VER="${1:-1.11.0}"
 rm -rf dist; mkdir -p dist
 for t in linux/amd64 linux/arm64 windows/amd64; do
   os=${t%/*}; arch=${t#*/}; name="hexarch-$VER-$os-$arch"

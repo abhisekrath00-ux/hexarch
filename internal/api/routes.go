@@ -1160,6 +1160,15 @@ func (s *Server) table() []Route {
 
 	// ---- HA
 	add("GET", "/ha", Any, "High availability", "Node mode, epoch, frozen state, foreign disks.", func(c *Ctx) { c.ok(a.HAStatus()) })
+	add("GET", "/ha/vip", Any, "High availability", "Floating service address (VIP): configured, held by this node. The active node holds it, a standby releases it.", func(c *Ctx) { c.ok(a.VIPInfo()) })
+	add("GET", "/ha/keepalived", Admin, "High availability", "Generate a keepalived config (VRRP) for the VIP, as an alternative to the built-in VIP manager. Query: priority, state=MASTER|BACKUP.", func(c *Ctx) {
+		pr, _ := strconv.Atoi(c.R.URL.Query().Get("priority"))
+		if pr <= 0 {
+			pr = 100
+		}
+		c.W.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		io.WriteString(c.W, a.KeepalivedConf(pr, c.R.URL.Query().Get("state")))
+	}, "priority,state")
 	add("POST", "/ha/backup", Admin, "High availability", "Write a catalog snapshot to every disk now.", func(c *Ctx) {
 		n, err := a.BackupCatalog(c.uname())
 		if err != nil {

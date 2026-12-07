@@ -18,7 +18,7 @@ import (
 )
 
 // Version is set at build time with -ldflags.
-var Version = "1.10.0"
+var Version = "1.11.0"
 
 var ErrStandby = errors.New("this node is in standby: disks are offline here. Take over first (HA page)")
 var ErrFrozen = errors.New("writes are frozen")
@@ -260,6 +260,7 @@ func (a *App) Start() {
 	a.Go(a.maintenanceLoop)
 	a.Go(a.jobRunner)
 	a.Go(a.haLoop)
+	a.Go(a.vipLoop)
 	a.Go(a.hotFolderLoop)
 	a.Go(a.hostLoop)
 	a.Go(a.timeLoop)
