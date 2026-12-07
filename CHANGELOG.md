@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.17.0
+Narrow screens.
+- Every page checked at 768 px and 390 px: no horizontal overflow (`tests/ui/widths.js`, 40 of 40). Fixed: dashboard grids and the capacity chart overflowed at 390 px, the audit table at 768 px.
+- Below 860 px the menu is a single scrolling row instead of a tall block; wide tables scroll inside their card.
+
 ## 1.16.0
 Guided setup wizard and PostgreSQL as the default catalog.
 - Full-screen first-run wizard: fixed IP, time source, catalog database, disks, first set, optional encryption, summary. Progress is saved, steps can be skipped (marked "skipped") and resumed from Getting started. Works in light theme and at phone width.

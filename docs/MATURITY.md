@@ -1,6 +1,6 @@
 # Production maturity matrix ("Level 3")
 
-Honest status per area as of v1.16.0. "Tested" means an automated test or a recorded run in the build sandbox. Nothing here has run on real Seagate hardware, a real Windows PC, or real multi-node VMs. **Do not treat the product as production-ready until the open items below are closed on real hardware.**
+Honest status per area as of v1.17.0. "Tested" means an automated test or a recorded run in the build sandbox. Nothing here has run on real Seagate hardware, a real Windows PC, or real multi-node VMs. **Do not treat the product as production-ready until the open items below are closed on real hardware.**
 
 | Area | State | Evidence | Open |
 |---|---|---|---|
@@ -19,7 +19,7 @@ Honest status per area as of v1.16.0. "Tested" means an automated test or a reco
 | Security assurance | `docs/SECURITY-ASSURANCE.md`, ISO 27001 mapping | See above | No certification or audit |
 
 ## Setup wizard and migration (v1.16.0)
-Tested: browser run on an empty server on SQLite and on PostgreSQL (20 checks: wizard steps, skip and resume, disks, set, light theme, 390 px width); `TestMigrateSQLiteToPG` and a manual lab migration (29 tables, row counts equal, login and search work on the migrated catalog). Not tested: applying a static IP from the wizard on a real host (Docker uses a host script), phone browsers, Windows browsers, migration of a very large catalog.
+Tested: browser run on an empty server on SQLite and on PostgreSQL (20 checks: wizard steps, skip and resume, disks, set, light theme, 390 px width); `TestMigrateSQLiteToPG` and a manual lab migration (29 tables, row counts equal, login and search work on the migrated catalog). Not tested: applying a static IP from the wizard on a real host (Docker uses a host script), phone browsers (only emulated widths in desktop Chrome), Windows browsers, migration of a very large catalog.
 
 ## How to re-run everything
     scripts/test-all.sh                       # vet + all tests

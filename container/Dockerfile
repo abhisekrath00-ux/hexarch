@@ -1,5 +1,5 @@
 # HexArch container image. Build from the repository root:
-#   docker build -f container/Dockerfile -t hexarch:1.16.0 .
+#   docker build -f container/Dockerfile -t hexarch:1.17.0 .
 FROM golang:1.26-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
