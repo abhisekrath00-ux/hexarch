@@ -117,6 +117,7 @@ func (c *Config) Save(path string) error {
 type App struct {
 	Cfg *Config
 	DB  *DB
+	os  osState
 
 	mu           sync.RWMutex
 	dk           []byte

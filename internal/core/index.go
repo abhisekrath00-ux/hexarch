@@ -44,6 +44,7 @@ func (a *App) indexFile(rid int64, f *FileRec, content string, plain bool) {
 	if !plain || !textExts[f.Ext] || !utf8.ValidString(content) {
 		content = ""
 	}
+	a.osQueue(f, content)
 	tx, err := a.DB.Begin()
 	if err != nil {
 		return

@@ -355,6 +355,10 @@ type SearchResult struct {
 	Files  []*FileRec                `json:"files"`
 	Facets map[string]map[string]int `json:"facets"`
 	Fuzzy  bool                      `json:"fuzzy_used"`
+	// Engine is the engine that answered: builtin or opensearch. Highlights (file id -> snippets)
+	// are only filled by OpenSearch.
+	Engine     string              `json:"engine"`
+	Highlights map[string][]string `json:"highlights,omitempty"`
 }
 
 func ftsQuery(q string) string {
@@ -387,6 +391,21 @@ func (a *App) Search(u *User, q SearchQuery) (*SearchResult, error) {
 	if q.Limit <= 0 || q.Limit > 500 {
 		q.Limit = 50
 	}
+	if strings.TrimSpace(q.Q) != "" && a.SearchEngineName() == "opensearch" {
+		if r, err := a.searchOS(u, q); err == nil {
+			a.DB.Exec(`INSERT INTO recent_searches(user_id,q,ts) VALUES(?,?,?)`, u.ID, q.Q, now())
+			return r, nil
+		} else {
+			a.os.mu.Lock()
+			a.os.lastErr = err.Error()
+			a.os.checked = time.Time{} // re-check health on the next search
+			a.os.mu.Unlock()
+		}
+	}
+	return a.searchBuiltin(u, q)
+}
+
+func (a *App) searchBuiltin(u *User, q SearchQuery) (*SearchResult, error) {
 	where := []string{}
 	args := []any{}
 	add := func(c string, v ...any) { where = append(where, c); args = append(args, v...) }
@@ -486,7 +505,7 @@ func (a *App) Search(u *User, q SearchQuery) (*SearchResult, error) {
 		order = "f.upload_ts ASC"
 	}
 	w := strings.Join(where, " AND ")
-	res := &SearchResult{Fuzzy: fuzzy, Facets: map[string]map[string]int{}}
+	res := &SearchResult{Engine: "builtin", Fuzzy: fuzzy, Facets: map[string]map[string]int{}}
 	type aggR struct {
 		total  int
 		facets map[string]map[string]int

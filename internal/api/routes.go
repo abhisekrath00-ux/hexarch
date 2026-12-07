@@ -642,6 +642,15 @@ func (s *Server) table() []Route {
 		c.ok(rep)
 	}, "format")
 
+	add("GET", "/search/engine", Any, "Files", "Which search engine answers (opensearch or builtin), its health, queue and reindex progress.", func(c *Ctx) { c.ok(a.SearchStatus()) })
+	add("POST", "/search/reindex", Admin, "Files", "Rebuild the OpenSearch index from the catalog (runs in the background).", func(c *Ctx) {
+		if err := a.Reindex(); err != nil {
+			c.bad(err)
+			return
+		}
+		a.Audit(c.uname(), c.ip(), "search.reindex", "opensearch", "started", "")
+		c.done()
+	})
 	add("GET", "/webhooks", Admin, "Integration", "List outbound webhooks.", func(c *Ctx) { c.ok(a.ListWebhooks()) })
 	add("POST", "/webhooks", Admin, "Integration", "Create a webhook. Events are sent as signed JSON (header X-HexArch-Signature: sha256=HMAC of the body with the secret). The secret is returned once.", func(c *Ctx) {
 		var b struct{ Name, URL, Events string }
