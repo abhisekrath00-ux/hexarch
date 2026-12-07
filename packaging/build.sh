@@ -9,7 +9,7 @@ for t in linux/amd64 linux/arm64 windows/amd64; do
   d="dist/$name"; mkdir -p "$d"
   ext=""; [ "$os" = windows ] && ext=".exe"
   CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w -X github.com/hexmon/hexarch/internal/core.Version=$VER" -o "$d/hexarch$ext" ./cmd/hexarch
-  cp README.md "$d/"; cp -r docs "$d/docs"; cp -r container "$d/container"
+  cp README.md "$d/"; cp -r docs "$d/docs"; cp -r container "$d/container"; cp -r sdk "$d/sdk"; cp -r examples "$d/examples"; cp CHANGELOG.md "$d/"
   if [ "$os" = windows ]; then cp packaging/install.ps1 "$d/"; (cd dist && zip -qr "$name.zip" "$name")
   else cp packaging/install.sh "$d/"; chmod +x "$d/install.sh"; tar -C dist -czf "dist/$name.tar.gz" "$name"; fi
   rm -rf "$d"
