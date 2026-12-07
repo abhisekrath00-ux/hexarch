@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.16.0
+Guided setup wizard and PostgreSQL as the default catalog.
+- Full-screen first-run wizard: fixed IP, time source, catalog database, disks, first set, optional encryption, summary. Progress is saved, steps can be skipped (marked "skipped") and resumed from Getting started. Works in light theme and at phone width.
+- "Fixed IP address: Done" now means a static address is saved, not that no DHCP lease was seen.
+- PostgreSQL is the default everywhere. Without `database_url` the server refuses to start; SQLite needs `"database": "sqlite"` (installer `--db sqlite`, Windows `-Sqlite`). The checklist shows PostgreSQL as standard and recommends a move when SQLite is in use.
+- New command `hexarch migrate-db -from catalog.db -to postgres://...`: copies every table, refuses a non-empty target, advances id sequences, verifies row counts. Source is only read.
+- Windows installer needs `-DatabaseUrl` or `-Sqlite`. The lab uses PostgreSQL when `HEXARCH_DATABASE_URL` is set, else SQLite.
+
 ## 1.15.0
 First-run experience and in-app guidance.
 - Setup: password strength bar, no default account or password; after the first administrator is created the Getting started page opens.

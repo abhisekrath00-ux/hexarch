@@ -43,7 +43,7 @@ Two backends behind one `core.DB` type:
 - **PostgreSQL 14+** (default for installs, and the only choice for several users at once). Driver `pgx` through `database/sql`, pooled (32 connections). Full-text search is a `tsvector` column with a GIN index, ranked with `ts_rank`; fuzzy names use the trigram table.
 - **SQLite** (pure Go `modernc.org/sqlite`, WAL, one file in `data_dir`). Kept for small single-user installs and the lab. FTS5 for search.
 
-All SQL in `internal/core` is written once in SQLite style. `internal/core/dialect.go` translates each statement for PostgreSQL (placeholders, `INSERT OR IGNORE/REPLACE`, `COLLATE NOCASE`, `LIKE`, `instr`, `group_concat`, `date(x,'unixepoch')`, the reserved word `user`, `LastInsertId` via `RETURNING`). The schema is derived from the SQLite one (`pgSchema`). Select with `database_url` in the config or `HEXARCH_DATABASE_URL`; empty means SQLite in `data_dir`.
+All SQL in `internal/core` is written once in SQLite style. `internal/core/dialect.go` translates each statement for PostgreSQL (placeholders, `INSERT OR IGNORE/REPLACE`, `COLLATE NOCASE`, `LIKE`, `instr`, `group_concat`, `date(x,'unixepoch')`, the reserved word `user`, `LastInsertId` via `RETURNING`). The schema is derived from the SQLite one (`pgSchema`). Select with `database_url` in the config or `HEXARCH_DATABASE_URL`; without either the server refuses to start unless `"database": "sqlite"` is set (opt-in for tiny installs; the lab and the test suite use SQLite unless `HEXARCH_DATABASE_URL` is set). `hexarch migrate-db` copies a SQLite catalog into PostgreSQL.
 
 Rules when you add SQL: use `?` placeholders, avoid SQLite-only functions (add a rewrite in `toPG` if you must), run the tests on both backends (below).
 

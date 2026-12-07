@@ -196,6 +196,8 @@ var Defaults = map[string]string{
 	"time_mode":                      "host",
 	"ntp_servers":                    "",
 	"ntp_server_enabled":             "false",
+	"wizard_done":                   "false",
+	"wizard_skipped":                 "",
 	"ha_vip_cidr":                    "",
 	"ha_vip_iface":                   "",
 	"ha_peer_url":                    "",

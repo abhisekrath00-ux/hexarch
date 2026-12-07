@@ -22,7 +22,7 @@ The Getting started page lists each step with its live state:
 | Administrator account | yes | done at first run |
 | Fixed IP address | yes | Network and time |
 | Time source | yes | Network and time |
-| Catalog database | shown | PostgreSQL is the default in containers |
+| Catalog database | yes | PostgreSQL is the standard. A SQLite install is shown as "Recommendation: move to PostgreSQL" (`hexarch migrate-db`) |
 | Disks | yes | Storage sets, scan and add |
 | First storage set | yes | Storage sets: 2 disks for 1:1, 3 for 1:2 |
 | First file | yes | Files, upload |

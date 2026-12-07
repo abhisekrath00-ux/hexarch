@@ -1,10 +1,10 @@
 <#
  HexArch installer for Windows Server / Windows 10+.
  Run in an elevated PowerShell from the unpacked release folder:
-   powershell -ExecutionPolicy Bypass -File .\install.ps1 [-Host name] [-Disks 'D:\\ARCH*,E:\\ARCH*'] [-Yes]
+   powershell -ExecutionPolicy Bypass -File .\install.ps1 [-Host name] [-Disks 'D:\\ARCH*,E:\\ARCH*'] [-Yes] [-DatabaseUrl postgres://...  |  -Sqlite]
  Installs hexarch.exe as the Windows service "HexArch" and opens firewall port 8443.
 #>
-param([string]$HostName = "", [string]$Disks = "", [switch]$Yes, [switch]$NoStart)
+param([string]$HostName = "", [string]$Disks = "", [switch]$Yes, [switch]$NoStart, [string]$DatabaseUrl = "", [switch]$Sqlite)
 $ErrorActionPreference = "Stop"
 function Say($m){ Write-Host "  $m" -ForegroundColor Cyan }
 function Ok($m){ Write-Host "  [ok] $m" -ForegroundColor Green }
@@ -34,7 +34,9 @@ Copy-Item $exe "$dir\hexarch.exe" -Force; Ok "program copied to $dir"
 $globs = @(); if ($Disks) { $globs = $Disks.Split(",") | ForEach-Object { $_.Trim() } }
 $cfgPath = "$data\config.json"
 if (-not (Test-Path $cfgPath)) {
+  if (-not $DatabaseUrl -and -not $Sqlite) { throw "Choose the catalog database: -DatabaseUrl 'postgres://user:pass@host:5432/hexarch' (standard) or -Sqlite (tiny installs only)." }
   $cfg = [ordered]@{ node_id = $env:COMPUTERNAME; role = "active"; data_dir = "$data\data"; listen = ":8443"; public_host = $HostName; disk_globs = $globs }
+  if ($DatabaseUrl) { $cfg.database_url = $DatabaseUrl } else { $cfg.database = "sqlite" }
   $cfg | ConvertTo-Json | Set-Content -Encoding UTF8 $cfgPath; Ok "wrote $cfgPath"
 } else { Ok "kept your existing $cfgPath" }
 $svc = Get-Service HexArch -ErrorAction SilentlyContinue

@@ -12,13 +12,14 @@ import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"testing"
 	"time"
 
 	"github.com/hexmon/hexarch/internal/crypto"
 )
 
 // Version is set at build time with -ldflags.
-var Version = "1.15.0"
+var Version = "1.16.0"
 
 var ErrStandby = errors.New("this node is in standby: disks are offline here. Take over first (HA page)")
 var ErrFrozen = errors.New("writes are frozen")
@@ -53,7 +54,8 @@ type Config struct {
 	NodeID             string           `json:"node_id"`
 	Role               string           `json:"role"` // active | standby
 	DataDir            string           `json:"data_dir"`
-	DatabaseURL        string           `json:"database_url"` // postgres://... (default for multi-user installs); empty = embedded SQLite in data_dir
+	DatabaseURL        string           `json:"database_url"` // postgres://... PostgreSQL is the standard catalog
+	Database           string           `json:"database"`     // "sqlite" = explicit opt-in to the embedded SQLite file (tiny installs only)
 	Listen             string           `json:"listen"`
 	DiskGlobs          []string         `json:"disk_globs"`
 	AllowNonMountpoint bool             `json:"allow_non_mountpoint"`
@@ -171,6 +173,9 @@ func New(cfg *Config) (*App, error) {
 		dsn = os.Getenv("HEXARCH_DATABASE_URL")
 	}
 	if dsn == "" {
+		if cfg.Database != "sqlite" && os.Getenv("HEXARCH_DATABASE") != "sqlite" && !cfg.Lab && !testing.Testing() {
+			return nil, fmt.Errorf("no catalog database configured: set database_url (PostgreSQL) or, for a tiny install, \"database\": \"sqlite\"")
+		}
 		dsn = filepath.Join(cfg.DataDir, "catalog.db")
 	}
 	db, err := OpenDB(dsn)

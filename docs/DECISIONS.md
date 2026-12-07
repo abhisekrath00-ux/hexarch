@@ -4,7 +4,7 @@
 |---|---|---|---|
 | 1 | Plain files in plain folders on each disk, no custom container format | Any Windows PC can read a disk; no vendor lock-in; the RFP asks for it | 2026-12 |
 | 2 | Disks use NTFS, policy enforced at disk initialise | Customer requirement: readable on any Windows PC. Setting `filesystem_policy=any` turns it off | 2026-12-07 |
-| 3 | PostgreSQL is the production catalog, SQLite for lab and tiny installs | Many users, concurrency, backup tooling. One code path through `dialect.go` | 2026-12-07 |
+| 3 | PostgreSQL is the default and standard catalog everywhere; SQLite only by explicit opt-in (`"database": "sqlite"`) for tiny installs and the lab | Many users, concurrency, backup tooling. One code path through `dialect.go` | 2026-12-07 |
 | 4 | Catalog is a rebuildable index, manifests on disks are the truth | A lost catalog server must not lose data | 2026-12 |
 | 5 | 1:2 protection means 3 copies (original plus 2) | Confirmed by the customer | 2026-12-07 |
 | 6 | Manual JBOD plug-over, epoch plus fence, no automatic split-brain risk | Customer chose manual move. Automatic takeover with shared SAS disks can corrupt data | 2026-12 |

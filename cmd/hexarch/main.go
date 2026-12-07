@@ -27,7 +27,7 @@ import (
 	"github.com/hexmon/hexarch/web"
 )
 
-var version = "1.15.0"
+var version = "1.16.0"
 
 // stopCh lets the Windows service wrapper ask serve to shut down.
 var stopCh = make(chan struct{})
@@ -65,6 +65,10 @@ func main() {
 	}
 	if cmd == "selftest" {
 		selftest(os.Args[2:])
+		return
+	}
+	if cmd == "migrate-db" {
+		runMigrateDB(os.Args[2:])
 		return
 	}
 	if cmd == "upgrade" {
@@ -137,6 +141,7 @@ func usage() {
   hexarch menu                interactive admin menu
   hexarch lab                 demo with simulated disks (no hardware)
   hexarch bench -dir A,B,C    measure disk and archive throughput against a target (default 200 Mbps)
+  hexarch migrate-db -from catalog.db -to postgres://...   move a SQLite catalog to PostgreSQL
   hexarch import -src DIR     bulk import an existing archive (resumable; keeps capture dates)
   hexarch status              node, disks, sets, alerts
   hexarch user add NAME ROLE  create a user (role admin|standard|auditor); password is prompted

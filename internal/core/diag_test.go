@@ -12,6 +12,7 @@ func TestConfigValidate(t *testing.T) {
 	g := &Config{}
 	g.Defaults()
 	g.DiskGlobs = []string{"/srv/x/*"}
+	g.DatabaseURL = "postgres://u:p@127.0.0.1:5432/hexarch"
 	if e := ConfigErrors(g.Validate()); len(e) != 0 {
 		t.Fatalf("defaults must validate: %v", e)
 	}

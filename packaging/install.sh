@@ -72,6 +72,7 @@ if [ "$DBMODE" = postgres ] && [ ! -f "$CONF/config.json" ]; then
   fi
 fi
 DBLINE=""; [ -n "$DBURL" ] && DBLINE=$'\n  "database_url": "'"$DBURL"'",'
+[ "$DBMODE" = sqlite ] && DBLINE=$'\n  "database": "sqlite",'
 if [ ! -f "$CONF/config.json" ]; then
   cat >"$CONF/config.json" <<JSON
 {

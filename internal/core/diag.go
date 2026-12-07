@@ -38,7 +38,11 @@ func (c *Config) Validate() []Check {
 		u, err := url.Parse(c.DatabaseURL)
 		add("database_url", err == nil && (u.Scheme == "postgres" || u.Scheme == "postgresql") && u.Host != "" || (err == nil && u.Query().Get("host") != ""), "error", "database_url must be postgres://user:pass@host:5432/db")
 	} else {
-		add("database", true, "", "embedded SQLite in data_dir (fine for one user or testing; use PostgreSQL for production)")
+		if c.Database == "sqlite" || os.Getenv("HEXARCH_DATABASE") == "sqlite" || os.Getenv("HEXARCH_DATABASE_URL") != "" {
+			add("database", true, "", "catalog: "+map[bool]string{true: "SQLite (explicit opt-in; move to PostgreSQL with `hexarch migrate-db`)", false: "PostgreSQL from HEXARCH_DATABASE_URL"}[os.Getenv("HEXARCH_DATABASE_URL") == ""])
+		} else {
+			add("database", false, "error", "no catalog database: set database_url to a PostgreSQL URL (standard), or \"database\": \"sqlite\" for a tiny install")
+		}
 	}
 	if st, err := os.Stat(c.DataDir); err != nil {
 		add("data_dir", false, "warning", c.DataDir+" does not exist yet; it is created at start if the parent is writable")

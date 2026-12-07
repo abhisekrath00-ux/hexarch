@@ -4,7 +4,7 @@
 
 **Disk sizing note:** with 24 TB drives a rebuild takes about 27 hours at full speed (about 44 hours at the default 150 MB/s cap). A P1 set has one copy during that time. Use P2 for important data, keep a hot spare, and mix drive batches inside a set.
 
-**Linux or a Proxmox VM guest:** `sudo ./install.sh`. It creates the `hexarch` user, `/etc/hexarch/config.json`, `/var/lib/hexarch`, a systemd unit, and installs `smartmontools` and `sg3-utils` when it can. Options: `--yes` (no questions), `--disks GLOB`, `--host NAME`, `--no-start`, `--no-systemd`, `--db postgres|sqlite` and `--database-url URL`. By default it installs PostgreSQL on the same server, creates the `hexarch` database with a random password and writes `database_url` into the config. Use `--database-url` to point at an existing PostgreSQL instead, `--db sqlite` only for a small single-user install.
+**Linux or a Proxmox VM guest:** `sudo ./install.sh`. It creates the `hexarch` user, `/etc/hexarch/config.json`, `/var/lib/hexarch`, a systemd unit, and installs `smartmontools` and `sg3-utils` when it can. Options: `--yes` (no questions), `--disks GLOB`, `--host NAME`, `--no-start`, `--no-systemd`, `--db postgres|sqlite` and `--database-url URL`. By default it installs PostgreSQL on the same server, creates the `hexarch` database with a random password and writes `database_url` into the config. Use `--database-url` to point at an existing PostgreSQL instead, `--db sqlite` only for a small single-user install (writes `"database": "sqlite"`). On Windows pass `-DatabaseUrl postgres://...` or `-Sqlite` to install.ps1.
 
 **Docker / Docker Compose:** see [CONTAINERS.md](CONTAINERS.md) (includes an offline bundle for air-gapped sites).
 
@@ -21,7 +21,8 @@ First visit `https://<server>:8443`: create the administrator. Copy `/var/lib/he
 | `node_id` | Name of this server. Must differ between the two servers. |
 | `role` | `active` or `standby` (a standby does not mount disks until *Take over*). |
 | `data_dir` | TLS keys, temp uploads and (SQLite only) the catalog file. |
-| `database_url` | `postgres://user:password@host:5432/hexarch`. Empty = embedded SQLite. Also read from `HEXARCH_DATABASE_URL`. |
+| `database_url` | `postgres://user:password@host:5432/hexarch`. Required unless `"database": "sqlite"` is set. Also read from `HEXARCH_DATABASE_URL`. |
+| `database` | Only `"sqlite"` is accepted: explicit opt-in to the embedded SQLite file, for tiny installs. Without it and without `database_url` the server refuses to start. To move a SQLite catalog to PostgreSQL: stop HexArch, run `hexarch migrate-db -from /var/lib/hexarch/catalog.db -to postgres://user:pass@host:5432/hexarch` (target must be empty, source is only read, row counts are checked per table), put the URL in `database_url`, delete `"database": "sqlite"`, start. Search indexes are rebuilt by PostgreSQL itself. |
 | `listen` | Web address, default `:8443`. |
 | `public_host` | Name or IP put in the TLS certificate. |
 | `disk_globs` | Where archive disks are mounted, e.g. `["/srv/hexarch/disks/*"]` (each match is one disk). |

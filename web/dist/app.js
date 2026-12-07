@@ -598,13 +598,13 @@ PAGE.start = async el => {
   const tryG = async p => { try { return await GET(p) } catch (e) { return null } };
   const [me, net, tm, keys, set] = await Promise.all([tryG('/me'), tryG('/network'), tryG('/time'), tryG('/keys'), tryG('/settings')]);
   const s = S.sum, isAdmin = !!net;
-  if (localStorage.getItem('hx-tour') === '1') { localStorage.removeItem('hx-tour'); tour() }
+  if (localStorage.getItem('hx-tour') === '1' && isAdmin) { localStorage.removeItem('hx-tour'); setTimeout(() => wizard(0), 50); return }
   if (!isAdmin) { el.innerHTML = `<div class="card"><h3>Welcome</h3><p>Setup is done by an administrator. Open Guides for what you can do with your role.</p><button class="btn pri" id="gg">Open guides</button></div>`; $('#gg', el).onclick = () => { S.page = 'guides'; render() }; return }
   const steps = [
     ['Administrator account', 'The first administrator exists. There is no default password.', true, true, null, ''],
-    ['Fixed IP address', 'The archive must keep one address. HexArch does not use DHCP.', !!(net && !net.any_dhcp && ((net.desired || {}).address || (net.interfaces || []).some(i => (i.addresses || []).length))), true, 'network', 'Set address'],
+    ['Fixed IP address', net && (net.desired || {}).address ? 'Saved: ' + net.desired.address : 'No static address is saved yet. HexArch does not use DHCP.', !!(net && (net.desired || {}).address), true, 'network', 'Set address'],
     ['Time source', tm && tm.mode === 'ntp' ? 'Synchronised from ' + (tm.servers || []).join(', ') : 'Using the server clock. Set an NTP server, or make one server the reference.', !!(tm && (tm.mode === 'ntp' || tm.server_enabled)), true, 'network', 'Set time'],
-    ['Catalog database', 'The catalog runs on ' + ({ postgresql: 'PostgreSQL (recommended)', sqlite: 'SQLite (small installs). For PostgreSQL see the install guide' }[me && me.database] || 'the built-in database') + '.', true, true, null, ''],
+    ['Catalog database', me && me.database === 'postgresql' ? 'PostgreSQL (the standard catalog).' : 'This install uses SQLite, which is meant for tiny installs only. Recommended: move to PostgreSQL with "hexarch migrate-db" (see docs/OPERATIONS.md).', !!(me && me.database === 'postgresql'), true, null, ''],
     ['Disks', s.disks.length ? s.disks.length + ' disk(s) added.' : 'Scan for disks and add them. Each is prepared with its own identity.', s.disks.length > 0, true, 'sets', 'Add disks'],
     ['First storage set', s.sets.length ? s.sets.length + ' set(s).' : 'Group disks into a set: 2 disks for 1:1, 3 disks for 1:2.', s.sets.length > 0, true, 'sets', 'Create set'],
     ['First file', s.files ? s.files.toLocaleString() + ' file(s) stored.' : 'Upload one file to prove the chain end to end.', s.files > 0, true, 'files', 'Upload'],
@@ -612,10 +612,10 @@ PAGE.start = async el => {
     ['Alert delivery', set && set.smtp_host ? 'E-mail is set up.' : 'Send alerts by e-mail, syslog or SNMP so nobody has to watch the page.', !!(set && set.smtp_host), false, 'settings', 'Open settings']
   ];
   const req = steps.filter(x => x[3]), done = req.filter(x => x[2]).length;
-  el.innerHTML = `<div class="card" style="margin-bottom:16px"><div class="row"><div style="flex:1"><h3>Setup progress</h3><div class="kpi">${done} of ${req.length}<small>required steps done</small></div></div><div><button class="btn" id="tr">Feature tour</button> <button class="btn ghost" id="gd">Guides</button></div></div><div class="bar" style="margin-top:10px"><i style="width:${done / req.length * 100}%"></i></div></div>
+  el.innerHTML = `<div class="card" style="margin-bottom:16px"><div class="row"><div style="flex:1"><h3>Setup progress</h3><div class="kpi">${done} of ${req.length}<small>required steps done</small></div></div><div><button class="btn pri" id="wz">Resume setup wizard</button> <button class="btn" id="tr">Feature tour</button> <button class="btn ghost" id="gd">Guides</button></div></div><div class="bar" style="margin-top:10px"><i style="width:${done / req.length * 100}%"></i></div></div>
   <div class="card">${steps.map((x, i) => `<div class="row" style="padding:10px 0;${i ? 'border-top:1px solid var(--card-b)' : ''}"><span class="pill ${x[2] ? 'OK' : x[3] ? 'WARNING' : 'INFO'}" style="min-width:74px;justify-content:center">${x[2] ? 'Done' : x[3] ? 'To do' : 'Optional'}</span><div style="flex:1"><b>${i + 1}. ${esc(x[0])}</b><div class="mut">${esc(x[1])}</div></div>${x[4] ? `<button class="btn sm ${x[2] ? 'ghost' : 'pri'}" data-go="${x[4]}">${esc(x[5])}</button>` : ''}</div>`).join('')}</div>`;
   el.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { S.page = b.dataset.go; location.hash = S.page; render() });
-  $('#tr', el).onclick = () => tour(); $('#gd', el).onclick = () => { S.page = 'guides'; location.hash = 'guides'; render() };
+  $('#wz', el).onclick = () => wizard(); $('#tr', el).onclick = () => tour(); $('#gd', el).onclick = () => { S.page = 'guides'; location.hash = 'guides'; render() };
 };
 PAGE.guides = async el => {
   const g = (t, role, items) => `<div class="card"><h3>${t}</h3><div class="mut" style="margin-bottom:8px">${role}</div><ul style="margin:0;padding-left:18px;line-height:1.7">${items.map(x => `<li>${x}</li>`).join('')}</ul></div>`;
@@ -631,6 +631,115 @@ PAGE.guides = async el => {
   <div class="card" style="margin-top:16px"><h3>Documents</h3>Quick start, installation, administrator manual, user manual, API, disaster recovery, security and upgrade guides are in the <span class="mono">docs</span> folder of the package.</div>`;
   $('#tr', el).onclick = () => tour();
 };
+
+/* ---------- first-run wizard ---------- */
+const WZ = [
+  ['welcome', 'Welcome', false], ['network', 'Fixed IP address', true], ['time', 'Time source', true], ['database', 'Catalog database', false],
+  ['disks', 'Add disks', true], ['set', 'First storage set', true], ['crypt', 'Encryption', true], ['finish', 'Finish', false]
+];
+async function wizard(startAt) {
+  document.querySelectorAll('.wiz').forEach(x => x.remove());
+  const tryG = async p => { try { return await GET(p) } catch (e) { return null } };
+  const skipped = () => ((S.set || {}).wizard_skipped || '').split(',').filter(Boolean);
+  const saveSkipped = async l => { await PUT('/settings', { wizard_skipped: l.join(',') }); S.set.wizard_skipped = l.join(',') };
+  const load = async () => {
+    S.sum = norm(await GET('/summary'));
+    const [net, tm, keys, set, me] = await Promise.all([tryG('/network'), tryG('/time'), tryG('/keys'), tryG('/settings'), tryG('/me')]);
+    S.net = net; S.tm = tm; S.keys = keys; S.set = set || S.set || {}; S.meinfo = me;
+  };
+  await load();
+  const isDone = id => ({
+    welcome: true, database: true, finish: false,
+    network: !!(S.net && (S.net.desired || {}).address),
+    time: !!(S.tm && (S.tm.mode === 'ntp' || S.tm.ntp_server_enabled)),
+    disks: S.sum.disks.length > 0, set: S.sum.sets.length > 0, crypt: !!(S.keys && S.keys.initialized)
+  })[id];
+  let cur = startAt;
+  if (cur == null) { cur = WZ.findIndex(([id]) => !isDone(id) && !skipped().includes(id) && ['network', 'time', 'disks', 'set', 'crypt'].includes(id)); if (cur < 0) cur = WZ.length - 1 }
+  const root = document.createElement('div'); root.className = 'wiz'; document.body.append(root);
+  const go = i => { cur = Math.max(0, Math.min(WZ.length - 1, i)); paint() };
+  const next = () => go(cur + 1);
+  async function skipStep() { const id = WZ[cur][0]; await saveSkipped([...new Set([...skipped(), id])]); next() }
+  const pwScore = v => [v.length >= 12, /[a-z]/.test(v) && /[A-Z]/.test(v), /\d/.test(v), /[^A-Za-z0-9]/.test(v)].filter(Boolean).length;
+  function paint() {
+    const [id, title, optSkip] = WZ[cur];
+    const rail = WZ.map(([i, t], k) => { const d = isDone(i) && i !== 'welcome' && i !== 'database', sk = !d && skipped().includes(i); return `<div class="st ${k === cur ? 'on' : ''} ${d ? 'done' : ''} ${sk ? 'skip' : ''}" data-k="${k}"><i>${d ? '✓' : sk ? '–' : k + 1}</i><span>${esc(t)}${sk ? ' <span class="mut">(skipped)</span>' : ''}</span></div>` }).join('');
+    root.innerHTML = `<div class="rail"><div class="brand">${logo}<span>HexArch setup</span></div>${rail}<div class="mut" style="margin-top:22px;font-size:12px">Progress is saved. You can close this and resume from Getting started.</div></div>
+      <div><div class="cmp">Setup · step ${cur + 1} of ${WZ.length} · ${esc(title)}</div><div class="body" id="wb"></div></div>`;
+    root.querySelectorAll('.st').forEach(e => e.onclick = () => go(+e.dataset.k));
+    const b = $('#wb', root);
+    const navHtml = (primary, canSkip) => `<div class="nav2">${cur > 0 ? '<button class="btn" id="wback">Back</button>' : ''}<button class="btn ghost" id="wexit">Close setup</button><span style="flex:1"></span>${canSkip ? '<button class="btn ghost" id="wskip" title="Not required. You can do it later from Getting started.">Skip this step</button>' : ''}${primary ? `<button class="btn pri" id="wnext">${primary}</button>` : ''}</div>`;
+    const wire = (onNext) => {
+      const g = x => $(x, b);
+      if (g('#wback')) g('#wback').onclick = () => go(cur - 1);
+      g('#wexit').onclick = () => { root.remove(); S.page = 'start'; location.hash = 'start'; render() };
+      if (g('#wskip')) g('#wskip').onclick = guard(skipStep);
+      if (g('#wnext')) g('#wnext').onclick = guard(async () => { if (onNext) { if ((await onNext()) === false) return } await load(); next() });
+    };
+    if (id === 'welcome') {
+      b.innerHTML = `<h2>Set up this archive</h2><div class="lead">Six short steps. Each one can be done now or later. Nothing is changed until you press the button on that step.</div>
+      <div class="card"><ol style="line-height:1.9;margin:0;padding-left:20px"><li>Give the server a fixed IP address</li><li>Choose where it gets its time</li><li>Check the catalog database</li><li>Add disks</li><li>Create the first storage set</li><li>Decide about encryption (optional)</li></ol></div>${navHtml('Start', false)}`;
+      wire();
+    } else if (id === 'network') {
+      const n = S.net || {}, d = n.desired || {}, cur0 = (n.interfaces || []).find(i => (i.addresses || []).length && i.up) || (n.interfaces || [])[0] || {};
+      b.innerHTML = `<h2>Fixed IP address</h2><div class="lead">An archive must keep one address. HexArch never uses DHCP. ${d.address ? `<span class="pill OK">Saved: ${esc(d.address)}</span>` : n.any_dhcp ? '<span class="pill WARNING">An address comes from DHCP</span>' : '<span class="pill">No static address saved yet</span>'}</div>
+      <div class="card"><label>Interface</label><select id="wif" style="width:100%">${(n.interfaces || []).map(i => `<option value="${esc(i.name)}" ${(d.interface || cur0.name) === i.name ? 'selected' : ''}>${esc(i.name)}  ${(i.addresses || []).map(a => a.cidr).join(', ')}${i.up ? '' : ' (down)'}</option>`).join('')}</select>
+      <label>IP address with prefix</label><input id="wad" style="width:100%" placeholder="192.168.10.20/24" value="${esc(d.address || ((cur0.addresses || [])[0] || {}).cidr || '')}">
+      <label>Gateway (empty for an isolated network)</label><input id="wgw" style="width:100%" value="${esc(d.gateway || n.gateway || '')}">
+      <label>DNS servers, comma separated (optional)</label><input id="wdn" style="width:100%" value="${esc((d.dns || []).join(', '))}">
+      <div class="mut" style="margin-top:10px">Applying keeps a 90 second safety net: if you cannot reach the server on the new address, the old one comes back by itself.${n.in_container ? ' This server runs in a container, so HexArch gives you a script to run on the host.' : ''}</div><div id="wout"></div></div>${navHtml('Apply and continue', true).replace('id="wskip"', 'id="wskip" title="Use this if the address is managed outside HexArch"')}`;
+      const body = () => ({ interface: $('#wif', b).value, address: $('#wad', b).value.trim(), gateway: $('#wgw', b).value.trim(), dns: $('#wdn', b).value.split(',').map(x => x.trim()).filter(Boolean) });
+      wire(async () => {
+        const bd = body(); if (!bd.address.includes('/')) throw new Error('Write the address with its prefix, for example 192.168.10.20/24');
+        await POST('/network/validate', bd);
+        if (!confirm('Apply ' + bd.address + ' on ' + bd.interface + '? If you cannot reach the server on the new address, the old one returns after 90 seconds.')) return false;
+        const r = await POST('/network/apply', bd);
+        if (r.host_script) $('#wout', b).innerHTML = '<div class="banner INFO" style="margin-top:12px">Run this on the Docker host, then continue.</div><pre class="mono" style="white-space:pre-wrap">' + esc(r.host_script) + '</pre>';
+        else toast('Applied. Open the new address and confirm on Network and time.');
+        if (r.host_script) return false;
+      });
+    } else if (id === 'time') {
+      const t = S.tm || {};
+      b.innerHTML = `<h2>Time source</h2><div class="lead">Audit logs, takeover and certificates depend on a correct clock. On an air-gapped network pick a server on your network, or let this server be the reference for the others.</div>
+      <div class="card"><label class="row" style="gap:8px"><input type="radio" name="wtm" value="host" ${t.mode !== 'ntp' ? 'checked' : ''}><span><b>Use this server's clock</b><br><span class="mut">No external source. HexArch warns if the clock jumps.</span></span></label>
+      <label class="row" style="gap:8px;margin-top:12px"><input type="radio" name="wtm" value="ntp" ${t.mode === 'ntp' ? 'checked' : ''}><span><b>Follow an NTP server on the network</b></span></label><input id="wns" style="width:100%;margin-top:6px" placeholder="10.0.0.5, 10.0.0.6" value="${esc((t.servers || []).join(', '))}">
+      <label class="row" style="gap:8px;margin-top:14px"><input type="checkbox" id="wse" ${t.ntp_server_enabled ? 'checked' : ''}><span><b>Serve time to other machines</b><br><span class="mut">Makes this server the reference (UDP 123). A standby server can follow it.</span></span></label></div>${navHtml('Save and continue', true)}`;
+      wire(async () => { const m = b.querySelector('[name=wtm]:checked').value; const sv = $('#wns', b).value.split(',').map(x => x.trim()).filter(Boolean); if (m === 'ntp' && !sv.length) throw new Error('Enter at least one NTP server'); await PUT('/time', { mode: m, servers: sv, ntp_server_enabled: $('#wse', b).checked }) });
+    } else if (id === 'database') {
+      const db = (S.meinfo || {}).database;
+      b.innerHTML = `<h2>Catalog database</h2><div class="lead">The catalog lists every file and where its copies are. It can always be rebuilt from the disks.</div><div class="card"><div class="row"><span class="pill ${db === 'postgresql' ? 'OK' : 'WARN'}">${db === 'postgresql' ? 'Standard' : 'Recommendation'}</span><b>${db === 'postgresql' ? 'PostgreSQL' : db === 'sqlite' ? 'SQLite' : 'Built-in database'}</b></div>
+      <p class="mut" style="margin-bottom:0">${db === 'postgresql' ? 'PostgreSQL is the standard catalog. Nothing to do.' : 'SQLite is only for tiny installs and trials. For real use, move the catalog to PostgreSQL: stop HexArch, run <code>hexarch migrate-db -from /var/lib/hexarch/catalog.db -to postgres://user:pass@host:5432/hexarch</code>, put the URL in <code>database_url</code> in the config and start again. The SQLite file is only read, never changed.'}</p></div>${navHtml('Continue', false)}`;
+      wire();
+    } else if (id === 'disks') {
+      b.innerHTML = `<h2>Add disks</h2><div class="lead">Each disk is prepared with its own identity so it can be recognised and moved. Disks with other data are refused.</div><div class="card"><div id="wd" class="mut">Scanning…</div></div>${navHtml('Continue', true)}`;
+      wire();
+      (async () => {
+        const c = (await tryG('/disks/scan')) || []; const blank = c.filter(x => !x.known);
+        const box = $('#wd', b); if (!box) return;
+        box.className = ''; box.innerHTML = `<div class="mut" style="margin-bottom:8px">${S.sum.disks.length} disk(s) already added. ${blank.length ? blank.length + ' new disk(s) found.' : 'No new disks found.'}</div>` + (blank.length ? blank.map(x => `<label class="row" style="gap:8px;margin:4px 0"><input type="checkbox" class="wdk" value="${esc(x.path)}" ${x.has_foreign_data ? 'disabled' : 'checked'}><span class="mono">${esc(x.path)}</span><span class="mut">${fmtB(x.total_bytes)} · ${esc((x.filesystem || {}).type || '')}${x.has_foreign_data ? ' · has other data, not offered' : ''}</span></label>`).join('') + '<div class="row" style="margin-top:12px"><button class="btn pri" id="wadd">Add selected disks</button></div>' : '<div class="mut">Connect the disks, then reload this step.</div>');
+        const ad = $('#wadd', b); if (ad) ad.onclick = guard(async () => { let n = 0; for (const e of b.querySelectorAll('.wdk:checked')) { await POST('/disks/init', { path: e.value }); n++ } toast(n + ' disk(s) added'); await load(); paint() });
+      })();
+    } else if (id === 'set') {
+      const free = S.sum.disks.filter(d => !d.set_id && d.role !== 'spare' && d.state === 'ONLINE');
+      b.innerHTML = `<h2>First storage set</h2><div class="lead">A set keeps identical copies of every file on all its disks. 1:1 keeps 2 copies, 1:2 keeps 3. Any one disk can be read on its own.</div>
+      <div class="card">${S.sum.sets.length ? `<div class="row"><span class="pill OK">Done</span> ${S.sum.sets.length} set(s) exist. You can add more later on Storage sets.</div>` : free.length < 2 ? '<div class="mut">At least 2 free disks are needed. Go back and add disks.</div>' : `<label>Profile</label><select id="wpf"><option value="P1" ${free.length < 3 ? 'selected' : ''}>1:1 mirror (2 copies)</option><option value="P2" ${free.length >= 3 ? 'selected' : ''}>1:2 (3 copies)</option></select><label>Disks (${free.length} free)</label>${free.map((d, i) => `<label class="row" style="gap:8px;margin:3px 0"><input type="checkbox" class="wsd" value="${esc(d.disk_id)}" ${i < 3 ? 'checked' : ''}><span class="mono">${esc(d.disk_id)}</span><span class="mut">bay ${d.bay || '-'}</span></label>`).join('')}<label>Label (optional)</label><input id="wlb" style="width:100%" placeholder="Survey A">`}</div>${navHtml(S.sum.sets.length ? 'Continue' : 'Create set and continue', !S.sum.sets.length)}`;
+      wire(async () => { if (S.sum.sets.length) return; const ds = [...b.querySelectorAll('.wsd:checked')].map(i => i.value); const pf = $('#wpf', b); if (!pf) throw new Error('Add at least 2 disks first'); const need = pf.value === 'P2' ? 3 : 2; if (ds.length !== need) throw new Error('Select exactly ' + need + ' disks for this profile'); await POST('/sets', { profile: pf.value, disks: ds, label: $('#wlb', b).value }); toast('Set created') });
+    } else if (id === 'crypt') {
+      const on = S.keys && S.keys.initialized;
+      b.innerHTML = `<h2>Encryption (optional)</h2><div class="lead">Off by default. Encrypted files open only with the HexArch decrypt tool and the password. If the password and key backup are both lost, those files cannot be recovered.</div>
+      <div class="card">${on ? '<div class="row"><span class="pill OK">Turned on</span> Manage it on the Encryption page.</div>' : `<label class="row" style="gap:8px"><input type="radio" name="wen" value="off" checked><span><b>Keep encryption off</b> (recommended unless you need it)</span></label><label class="row" style="gap:8px;margin-top:10px"><input type="radio" name="wen" value="on"><span><b>Set up encryption now</b></span></label><div id="wpw" style="display:none"><label>Password (12 characters or more)</label><input id="wp1" type="password" style="width:100%"><div class="bar" style="margin-top:6px"><i id="wpb" style="width:0"></i></div><label>Password again</label><input id="wp2" type="password" style="width:100%"><label class="row" style="gap:8px;margin-top:10px"><input type="checkbox" id="wea" checked><span>Encrypt all new files</span></label></div>`}</div>${navHtml(on ? 'Continue' : 'Save and continue', !on)}`;
+      if (!on) { b.querySelectorAll('[name=wen]').forEach(r => r.onchange = () => { $('#wpw', b).style.display = b.querySelector('[name=wen]:checked').value === 'on' ? '' : 'none' }); $('#wp1', b).oninput = () => { const s = pwScore($('#wp1', b).value); $('#wpb', b).style.width = s * 25 + '%'; $('#wpb', b).parentNode.className = 'bar ' + (s < 4 ? 'crit' : '') } }
+      wire(async () => { if (on) return; if (b.querySelector('[name=wen]:checked').value === 'off') return; const p1 = $('#wp1', b).value; if (p1 !== $('#wp2', b).value) throw new Error('The two passwords differ'); if (pwScore(p1) < 4) throw new Error('Use 12+ characters with upper and lower case, a digit and a symbol'); await POST('/keys/init', { mode: 'passphrase', passphrase: p1 }); if ($('#wea', b).checked) await PUT('/keys/default', { on: true }); toast('Encryption is set up. Download the key backup on the Encryption page.') });
+    } else {
+      const rows = WZ.filter(([i]) => ['network', 'time', 'disks', 'set', 'crypt'].includes(i)).map(([i, t]) => { const d = isDone(i), sk = !d && skipped().includes(i); return `<div class="row" style="padding:8px 0;border-top:1px solid var(--card-b)"><span class="pill ${d ? 'OK' : sk ? '' : 'WARNING'}" style="min-width:74px;justify-content:center">${d ? 'Done' : sk ? 'Skipped' : 'To do'}</span><b style="flex:1">${esc(t)}</b>${d ? '' : `<a data-k="${WZ.findIndex(x => x[0] === i)}">Open step</a>`}</div>` }).join('');
+      b.innerHTML = `<h2>Setup summary</h2><div class="lead">Skipped or open steps stay on the Getting started page.</div><div class="card" style="padding-top:4px">${rows}</div><div class="nav2"><button class="btn" id="wback">Back</button><span style="flex:1"></span><button class="btn pri" id="wfin">Open the dashboard</button></div>`;
+      b.querySelectorAll('[data-k]').forEach(a => a.onclick = () => go(+a.dataset.k));
+      $('#wback', b).onclick = () => go(cur - 1);
+      $('#wfin', b).onclick = guard(async () => { await PUT('/settings', { wizard_done: 'true' }); root.remove(); S.page = 'dashboard'; location.hash = 'dashboard'; render() });
+    }
+  }
+  paint();
+}
 
 window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (PAGE[h] && h !== S.page && S.me) { S.page = h; render() } });
 if (PAGE[location.hash.slice(1)]) S.page = location.hash.slice(1);
