@@ -38,4 +38,25 @@ packaging/build.sh                       # release tarballs and exe in dist/
 
 ## Database
 
-SQLite (pure Go, `modernc.org/sqlite`), WAL mode, one file in `data_dir`. The specification recommended PostgreSQL; SQLite was chosen so the appliance has no extra service and because the catalog is rebuildable from the disks. If the catalog must be shared by two live servers, move `core.DB` to PostgreSQL: all SQL is in `internal/core` and uses plain statements.
+Two backends behind one `core.DB` type:
+
+- **PostgreSQL 14+** (default for installs, and the only choice for several users at once). Driver `pgx` through `database/sql`, pooled (32 connections). Full-text search is a `tsvector` column with a GIN index, ranked with `ts_rank`; fuzzy names use the trigram table.
+- **SQLite** (pure Go `modernc.org/sqlite`, WAL, one file in `data_dir`). Kept for small single-user installs and the lab. FTS5 for search.
+
+All SQL in `internal/core` is written once in SQLite style. `internal/core/dialect.go` translates each statement for PostgreSQL (placeholders, `INSERT OR IGNORE/REPLACE`, `COLLATE NOCASE`, `LIKE`, `instr`, `group_concat`, `date(x,'unixepoch')`, the reserved word `user`, `LastInsertId` via `RETURNING`). The schema is derived from the SQLite one (`pgSchema`). Select with `database_url` in the config or `HEXARCH_DATABASE_URL`; empty means SQLite in `data_dir`.
+
+Rules when you add SQL: use `?` placeholders, avoid SQLite-only functions (add a rewrite in `toPG` if you must), run the tests on both backends (below).
+
+**Cache.** `DB.Cached(key, ttl, tables, fn)` keeps dashboard aggregates, set statistics and search counts/facets for a few seconds. Each write through `DB.Exec` or a committed `Tx` bumps a per-table counter, so a cached value is dropped as soon as a table it depends on changes. The TTL only bounds staleness for writes made by another process.
+
+**Snapshots.** Catalog snapshots on the disks are always SQLite files, whichever backend is live, so a snapshot restores onto either one.
+
+## Testing on both backends
+
+```bash
+go test ./...                                   # SQLite
+HEXARCH_TEST_PG='postgres://user:pw@host/postgres' go test ./...   # PostgreSQL: each test gets a fresh database
+HEXARCH_LOAD=5000 HEXARCH_TEST_PG=... go test ./internal/core -run TestLoad -v   # load numbers
+```
+
+Without a server, `pip install pgserver` gives an unprivileged PostgreSQL for tests.

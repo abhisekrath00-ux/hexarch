@@ -8,7 +8,7 @@
         internal/api  (REST, OpenAPI, embedded UI, TLS 1.3)      internal/ingest (SFTP)
                 |
         internal/core (engine)
-   catalog (SQLite) | replica engine | jobs | HA | alerts | audit | auth | keys | array/SMART
+   catalog (PostgreSQL or SQLite) | replica engine | jobs | HA | alerts | audit | auth | keys | array/SMART
                 |
    disks = plain folders on mounted filesystems  (one per physical disk or volume)
 ```

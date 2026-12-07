@@ -19,11 +19,13 @@ Made with ❤️ by Hexmon Technology.
 ## Install (Linux, including a Proxmox VM)
 
 ```bash
-tar xzf hexarch-1.1.0-linux-amd64.tar.gz && cd hexarch-1.0.0-linux-amd64
+tar xzf hexarch-1.1.0-linux-amd64.tar.gz && cd hexarch-1.1.0-linux-amd64
 sudo ./install.sh
 ```
 
-The installer asks for the server name and where the archive disks are mounted, installs a systemd service, and prints the web address. Open it and create the administrator. Windows: run `install.ps1` in an elevated PowerShell.
+The installer installs PostgreSQL for the catalog (or uses `--database-url`), asks for the server name and where the archive disks are mounted, installs a systemd service, and prints the web address. Open it and create the administrator. Windows: run `install.ps1` in an elevated PowerShell.
+
+**Containers:** `container/install-container.sh` starts HexArch and PostgreSQL with Docker Compose; `container/make-offline-bundle.sh` builds a bundle for an air-gapped site. See [docs/CONTAINERS.md](docs/CONTAINERS.md).
 
 Try it without any hardware: `./hexarch lab` then open http://127.0.0.1:8080 (login `admin` / `Lab-Passw0rd!2026`).
 
@@ -31,6 +33,7 @@ Try it without any hardware: `./hexarch lab` then open http://127.0.0.1:8080 (lo
 
 | File | For |
 |---|---|
+| [docs/CONTAINERS.md](docs/CONTAINERS.md) | Docker Compose, passing disks in, offline bundle |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Admins: install, disks, failures, plug-over, backup, settings |
 | [docs/API.md](docs/API.md) | Developers: REST API (live at `/api/docs`) |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Developers: design, disk layout, data flow, HA |

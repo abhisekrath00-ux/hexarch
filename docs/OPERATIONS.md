@@ -4,7 +4,9 @@
 
 **Disk sizing note:** with 24 TB drives a rebuild takes about 27 hours at full speed (about 44 hours at the default 150 MB/s cap). A P1 set has one copy during that time. Use P2 for important data, keep a hot spare, and mix drive batches inside a set.
 
-**Linux or a Proxmox VM guest:** `sudo ./install.sh`. It creates the `hexarch` user, `/etc/hexarch/config.json`, `/var/lib/hexarch`, a systemd unit, and installs `smartmontools` and `sg3-utils` when it can. Options: `--yes` (no questions), `--disks GLOB`, `--host NAME`, `--no-start`, `--no-systemd`.
+**Linux or a Proxmox VM guest:** `sudo ./install.sh`. It creates the `hexarch` user, `/etc/hexarch/config.json`, `/var/lib/hexarch`, a systemd unit, and installs `smartmontools` and `sg3-utils` when it can. Options: `--yes` (no questions), `--disks GLOB`, `--host NAME`, `--no-start`, `--no-systemd`, `--db postgres|sqlite` and `--database-url URL`. By default it installs PostgreSQL on the same server, creates the `hexarch` database with a random password and writes `database_url` into the config. Use `--database-url` to point at an existing PostgreSQL instead, `--db sqlite` only for a small single-user install.
+
+**Docker / Docker Compose:** see [CONTAINERS.md](CONTAINERS.md) (includes an offline bundle for air-gapped sites).
 
 **Windows:** elevated PowerShell, `install.ps1`. Registers the Windows service `HexArch` and opens TCP 8443.
 
@@ -18,7 +20,8 @@ First visit `https://<server>:8443`: create the administrator. Copy `/var/lib/he
 |---|---|
 | `node_id` | Name of this server. Must differ between the two servers. |
 | `role` | `active` or `standby` (a standby does not mount disks until *Take over*). |
-| `data_dir` | Catalog, TLS keys, temp uploads. Back it up or rely on the disk snapshots. |
+| `data_dir` | TLS keys, temp uploads and (SQLite only) the catalog file. |
+| `database_url` | `postgres://user:password@host:5432/hexarch`. Empty = embedded SQLite. Also read from `HEXARCH_DATABASE_URL`. |
 | `listen` | Web address, default `:8443`. |
 | `public_host` | Name or IP put in the TLS certificate. |
 | `disk_globs` | Where archive disks are mounted, e.g. `["/srv/hexarch/disks/*"]` (each match is one disk). |
@@ -58,6 +61,7 @@ If A later boots, it sees the newer epoch and freezes writes. Reinstall or keep 
 
 ## 6. Backup and disaster recovery
 
+- With PostgreSQL also run your normal database backup (`pg_dump -Fc hexarch`). It is the fast restore path; the disk snapshots and manifests remain the safety net.
 - The catalog is snapshotted to every disk every `catalog_backup_hours` (and on demand). The disks themselves hold all files and manifests.
 - Total catalog loss: `hexarch rebuild-catalog` (or UI). Users and settings come from the newest snapshot on the disks.
 - A single disk read on a PC: open `Data/` normally. If files are encrypted use the offline decrypt tool from `_ARCHIVE/tools/` with the keyring file and your passphrase.
