@@ -19,7 +19,7 @@ Use `Authorization: Bearer hxa_...`.
 `sdk/python` (standard library only): `Client.upload`, `search`, `download` (with byte ranges), `alerts`, `audit`, `create_webhook`, `verify_signature`. See `examples/`.
 
 ## File transfer protocols
-SFTP and FTPS endpoints (config `ingest`, up to 4, each maps to a project and a folder). Plain FTP is not offered by default because it sends passwords in clear text. Set an endpoint `protocol` to `ftp` only on an isolated network where you accept that.
+SFTP and FTPS endpoints (config `ingest`, up to 4, each maps to a project and a folder). Plain FTP is not offered by default because it sends passwords in clear text. To use it set the endpoint `protocol` to `ftp` AND the setting `ftp_plain_allowed` to `true` (both are needed; a warning is logged at start). Only on an isolated network where you accept clear-text passwords.
 
 ## Alert outputs
 Email, syslog, SNMP trap, webhook (`webhook_url` setting for a single alert URL, or the signed webhooks above), command for SMS.

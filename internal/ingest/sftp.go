@@ -55,7 +55,7 @@ func (s *Server) Run(ctx context.Context) {
 		ep := ep
 		go func() {
 			serve := s.serve
-			if strings.EqualFold(ep.Protocol, "ftps") {
+			if strings.EqualFold(ep.Protocol, "ftps") || strings.EqualFold(ep.Protocol, "ftp") {
 				serve = s.serveFTPS
 			}
 			if err := serve(ctx, ep); err != nil && ctx.Err() == nil {

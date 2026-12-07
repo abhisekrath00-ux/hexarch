@@ -35,9 +35,20 @@ func (s *Server) tlsConfig() (*tls.Config, error) {
 }
 
 func (s *Server) serveFTPS(ctx context.Context, ep core.IngestEndpoint) error {
-	tc, err := s.tlsConfig()
-	if err != nil {
-		return err
+	plain := strings.EqualFold(ep.Protocol, "ftp")
+	var tc *tls.Config
+	if plain {
+		// Plain FTP sends passwords and data in clear text. It needs the endpoint to say protocol "ftp"
+		// AND the global setting ftp_plain_allowed=true. Use it only on an isolated network.
+		if !s.App.DB.SettingBool("ftp_plain_allowed") {
+			return fmt.Errorf("endpoint %s uses plain FTP but setting ftp_plain_allowed is false", ep.Name)
+		}
+		s.App.Log.Printf("WARNING: plain FTP endpoint %s on port %d: passwords are sent unencrypted", ep.Name, ep.Port)
+	} else {
+		var err error
+		if tc, err = s.tlsConfig(); err != nil {
+			return err
+		}
 	}
 	bind := ep.Bind
 	if bind == "" {
@@ -53,7 +64,7 @@ func (s *Server) serveFTPS(ctx context.Context, ep core.IngestEndpoint) error {
 		if err != nil {
 			return err
 		}
-		go (&ftpSession{s: s, ep: ep, tc: tc, ctrl: c, bind: bind}).run()
+		go (&ftpSession{s: s, ep: ep, tc: tc, ctrl: c, bind: bind, plain: plain}).run()
 	}
 }
 
@@ -61,6 +72,7 @@ type ftpSession struct {
 	s       *Server
 	ep      core.IngestEndpoint
 	tc      *tls.Config
+	plain   bool
 	ctrl    net.Conn
 	bind    string
 	r       *bufio.Reader
@@ -88,7 +100,12 @@ func (f *ftpSession) run() {
 	}()
 	f.r = bufio.NewReader(f.ctrl)
 	f.cwd = "/"
-	f.say(220, "HexArch ingest ready (FTPS, use AUTH TLS)")
+	if f.plain {
+		f.secure = true
+		f.say(220, "HexArch ingest ready (plain FTP, not encrypted)")
+	} else {
+		f.say(220, "HexArch ingest ready (FTPS, use AUTH TLS)")
+	}
 	for {
 		f.ctrl.SetReadDeadline(time.Now().Add(5 * time.Minute))
 		line, err := f.r.ReadString('\n')
@@ -272,6 +289,9 @@ func (f *ftpSession) dataConn() (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
+	if f.plain {
+		return c, nil
+	}
 	if f.protP {
 		t := tls.Server(c, f.tc)
 		t.SetDeadline(time.Now().Add(30 * time.Second))
@@ -287,7 +307,7 @@ func (f *ftpSession) dataConn() (net.Conn, error) {
 }
 
 func (f *ftpSession) stor(arg string) {
-	if !f.protP {
+	if !f.protP && !f.plain {
 		f.say(534, "PROT P required: data must be encrypted")
 		return
 	}

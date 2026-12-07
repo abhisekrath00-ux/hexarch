@@ -14,6 +14,6 @@
 | 10 | Logs and metrics: built-in log store and charts, plus optional Prometheus and Grafana containers | Works with zero extra containers; Grafana for sites that want it | 2026-12-07 |
 | 11 | RBAC: permissions are fixed (13), roles are editable, three built-in roles | Simple to audit; custom roles for each site | 2026-12-07 |
 | 12 | Scoped API keys (read, write, full) and signed webhooks instead of an SDK-only integration | RFP lists an optional SDK; a small stdlib Python SDK sits on the REST API | 2026-12-07 |
-| 13 | Plain FTP is off by default, SFTP and FTPS are the supported transfer protocols | Plain FTP sends passwords in clear text | 2026-12-07 |
+| 13 | Plain FTP exists but is off by default (needs endpoint protocol `ftp` plus setting `ftp_plain_allowed`); SFTP and FTPS are the supported protocols | Plain FTP sends passwords in clear text | 2026-12-07 |
 | 14 | BitLocker is key escrow and recording only | HexArch does not drive BitLocker; Windows does | 2026-12 |
 | 15 | Web UI is plain JavaScript with no build step | Offline builds, nothing to install, easy to patch on site | 2026-12 |

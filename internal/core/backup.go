@@ -111,7 +111,7 @@ func (a *App) doBackup(target, user string) {
 			a.Alert("WARNING", "backup.failed", "Backup", fmt.Sprintf("The data backup to %s finished with problems: %s (failed files: %d).", target, errMsg, st.Failed), "Check the backup drive is mounted and has space, then run the backup again; it continues where it stopped.", "backup.failed")
 		}
 	}
-	rows, err := a.DB.Query(`SELECT `+fileCols+` FROM files WHERE deleted=0 ORDER BY upload_ts`)
+	rows, err := a.DB.Query(`SELECT ` + fileCols + ` FROM files WHERE deleted=0 ORDER BY upload_ts`)
 	if err != nil {
 		finish("failed", err.Error())
 		return
@@ -216,7 +216,7 @@ func (a *App) BackupVerify() (checked, bad int, firstBad string, err error) {
 	if err = a.backupTargetOK(target); err != nil {
 		return
 	}
-	rows, e := a.DB.Query(`SELECT `+fileCols+` FROM files WHERE deleted=0`)
+	rows, e := a.DB.Query(`SELECT ` + fileCols + ` FROM files WHERE deleted=0`)
 	if e != nil {
 		return 0, 0, "", e
 	}

@@ -221,6 +221,7 @@ var Defaults = map[string]string{
 	"backup_target":                  "",
 	"backup_enabled":                 "false",
 	"backup_interval_hours":          "24",
+	"ftp_plain_allowed":              "false",
 	"search_engine":                  "auto",
 	"opensearch_url":                 "",
 	"opensearch_user":                "",

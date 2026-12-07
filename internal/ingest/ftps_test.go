@@ -168,3 +168,79 @@ func TestFTPSIngest(t *testing.T) {
 		t.Fatalf("expected 2 files in catalog, got %d", n)
 	}
 }
+
+func TestPlainFTPOffByDefault(t *testing.T) {
+	for _, allowed := range []bool{false, true} {
+		root := t.TempDir()
+		port := 22881
+		if allowed {
+			port = 22882
+		}
+		cfg := &core.Config{NodeID: "n", DataDir: filepath.Join(root, "d"), DiskGlobs: []string{filepath.Join(root, "disks", "b*")}, AllowNonMountpoint: true,
+			Ingest: []core.IngestEndpoint{{Name: "old", Port: port, Project: "Old", Enabled: true, Bind: "127.0.0.1", Protocol: "ftp"}}}
+		for i := 1; i <= 2; i++ {
+			os.MkdirAll(filepath.Join(root, "disks", fmt.Sprintf("b%d", i)), 0o755)
+		}
+		dbURL, dbDone := core.TestDatabase()
+		cfg.DatabaseURL = dbURL
+		t.Cleanup(dbDone)
+		a, err := core.New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Notifier = nn{}
+		if allowed {
+			a.DB.SetSetting("ftp_plain_allowed", "true")
+		}
+		a.Start()
+		for _, c := range a.ScanCandidates() {
+			a.InitializeDisk(core.InitDiskReq{Path: c.Path}, "admin")
+		}
+		ds := a.ListDisks(false)
+		a.CreateSet("P1", []string{ds[0].DiskID, ds[1].DiskID}, "", "admin")
+		a.SetIngestCred("old", "u1", "Secret-pass-1", "Old")
+		ctx, cancel := context.WithCancel(context.Background())
+		go (&Server{App: a}).Run(ctx)
+		time.Sleep(500 * time.Millisecond)
+		c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		if !allowed {
+			if err == nil {
+				c.Close()
+				t.Fatal("plain FTP listens although ftp_plain_allowed is false")
+			}
+		} else {
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := &ftpClient{c: c, r: bufio.NewReader(c), t: t}
+			f.read()
+			f.cmd("USER u1")
+			if code, _ := f.cmd("PASS Secret-pass-1"); code != 230 {
+				t.Fatalf("plain login %d", code)
+			}
+			f.cmd("TYPE I")
+			code, txt := f.cmd("EPSV")
+			if code != 229 {
+				t.Fatalf("EPSV %d", code)
+			}
+			dport := txt[strings.Index(txt, "|||")+3 : strings.LastIndex(txt, "|")]
+			fmt.Fprintf(f.c, "STOR plain.txt\r\n")
+			dc, _ := net.Dial("tcp", "127.0.0.1:"+dport)
+			if c, _ := f.read(); c != 150 {
+				t.Fatalf("STOR %d", c)
+			}
+			io.WriteString(dc, "hello plain")
+			dc.Close()
+			if c, _ := f.read(); c != 226 {
+				t.Fatalf("store reply %d", c)
+			}
+			var n int
+			a.DB.QueryRow(`SELECT count(*) FROM files WHERE project='Old' AND name='plain.txt'`).Scan(&n)
+			if n != 1 {
+				t.Fatal("plain upload not in catalog")
+			}
+		}
+		cancel()
+		a.Close()
+	}
+}

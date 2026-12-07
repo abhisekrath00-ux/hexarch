@@ -102,7 +102,9 @@ func ConfigErrors(cs []Check) []string {
 // container health checks). It is cheap and does not touch the archive disks' data.
 func (a *App) Ready() (bool, []Check) {
 	var out []Check
-	add := func(name string, ok bool, detail string) { out = append(out, Check{Name: name, OK: ok, Level: "error", Detail: detail}) }
+	add := func(name string, ok bool, detail string) {
+		out = append(out, Check{Name: name, OK: ok, Level: "error", Detail: detail})
+	}
 	if err := a.DB.Ping(); err != nil {
 		add("catalog", false, "database not reachable: "+err.Error())
 	} else {
