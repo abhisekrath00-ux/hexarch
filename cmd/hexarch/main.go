@@ -19,6 +19,7 @@ import (
 
 	"github.com/hexmon/hexarch/internal/api"
 	"github.com/hexmon/hexarch/internal/core"
+	"github.com/hexmon/hexarch/internal/ingest"
 	"github.com/hexmon/hexarch/internal/tlsutil"
 	"github.com/hexmon/hexarch/web"
 )
@@ -97,6 +98,7 @@ func serve(path string) {
 	static := web.FS()
 	srv := api.New(a, static, version)
 	a.Go(srv.CleanUploads)
+	a.Go((&ingest.Server{App: a}).Run)
 	hosts := []string{a.Cfg.PublicHost, a.Cfg.NodeID}
 	h := &http.Server{Addr: a.Cfg.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 120 * time.Second}
 	errc := make(chan error, 1)
