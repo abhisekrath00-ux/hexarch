@@ -185,3 +185,24 @@ curl -sk -H "Authorization: Bearer $TOKEN" 'https://HOST:8443/api/v1/search?q=sc
 | GET | `/api/v1/users/{id}/grants` | admin | Per-project grants of a user. |
 | PUT | `/api/v1/users/{id}/grants` | admin | Set a project grant: level none|read|write. Body: `{project, level}`. |
 
+
+## Added in 1.2.0
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| GET | `/api/v1/ready` | public | Readiness (503 with failing checks) |
+| GET | `/api/v1/diagnostics` | admin | Support bundle tar.gz |
+| GET | `/api/v1/reports/audit` | reports.export | Audit CSV (from, to) |
+| GET | `/api/v1/reports/compliance` | reports.export | Compliance report, `format=html` or json |
+| GET, POST | `/api/v1/webhooks` | admin | List and create signed webhooks |
+| DELETE | `/api/v1/webhooks/{id}` | admin | Delete |
+| POST | `/api/v1/webhooks/{id}/test` | admin | Send a test event |
+| GET | `/api/v1/events` | any | Event names |
+| GET | `/api/v1/backup` | admin | Backup status |
+| POST | `/api/v1/backup/run`, `/backup/verify`, `/backup/restore/{id}` | admin | Run, verify, restore one file |
+| GET | `/api/v1/search/engine` | any | Active engine and health |
+| POST | `/api/v1/search/reindex` | admin | Rebuild OpenSearch index |
+| POST | `/api/v1/me/tokens` | any (full key or session) | Body adds `scope` (read, write, full), `expires_days`, `projects` |
+| GET/POST/PUT/DELETE | `/api/v1/roles`, `/permissions`, `/users/{id}/sessions`, `/users/{id}/unlock`, `/users/{id}/logins` | users.manage, roles.manage | RBAC |
+| GET/PUT | `/api/v1/network`, `/network/validate`, `/network/apply`, `/network/confirm`, `/time`, `/time/chrony`, `/host`, `/logs`, `/logs/histogram`, `/metrics/history`, `/metrics` | admin | Network, time, logs, metrics |
+
+`/api/v1/search` responses now include `engine` and, with OpenSearch, `highlights`. The complete live list is `/api/v1/openapi.json`.

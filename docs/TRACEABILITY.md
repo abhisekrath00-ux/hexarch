@@ -1,45 +1,48 @@
-# HexArch RFP traceability (v1.1.0 baseline, updated per release)
+# HexArch RFP traceability (v1.2.0)
 
-Status: DONE = built and tested in the sandbox, PARTIAL = built but incomplete, MISSING = not built.
-Test labels: T = automated test passes (SQLite and PostgreSQL), U = untested (needs real hardware or OS not available in the build sandbox).
+Status: DONE = built and covered by automated tests in the build sandbox (SQLite and PostgreSQL). DONE-U = built, logic tested, but never run on the real thing (hardware, Windows, Docker, real services). PARTIAL = part built. NOT BUILT = not in this release. See KNOWN-GAPS.md.
 
-| RFP | Requirement | v1.1.0 | Plan for v1.2.0 |
+| RFP | Requirement | v1.2.0 status | Notes |
 |---|---|---|---|
-| 6.1 | All media types incl. executables | PARTIAL (doctype map has video, audio, image, doc, archive; no executable group) T | add Executable group |
-| 6.2 | Windows OS | PARTIAL: Windows build + service code, cross-compiles; never run on Windows U | doc + cross-compile test |
-| 6.3 | Open source / perpetual licence | DONE (LICENSE in repo) | - |
-| 6.4.1 | Year/Month/Day folders by acquisition date, by device | DONE T | - |
-| 6.4.1 | Partial file retrieval | DONE (HTTP Range via ServeContent) T? verify with test | add explicit Range test |
-| 6.4.2 | At least 10 metadata fields | DONE (name, project, type, ext, size, sha256, mime, acq date, device, point, event no, description, tags, custom meta) T | - |
-| 6.4.3 | 10+ users, 1 admin + 9 standard | PARTIAL: users unlimited, 3 fixed roles | custom roles, 12-user test |
-| 6.4.3 | RBAC | PARTIAL: 3 fixed roles + per-project grants | permission matrix, custom roles, enforcement per route |
-| 6.4.3 | Login tracking with timestamps | PARTIAL: last_login + audit; no sessions/login history view | login history, sessions, force logout |
-| 6.4.5 | Versioning + restore | DONE T | - |
-| 6.4.6 | Duplicate detection | DONE T | - |
-| 6.4.7 | Periodic integrity check | DONE T | - |
-| 6.5.1 | 200 Mbps | PARTIAL: load test on loopback only; no network or disk benchmark T/U | benchmark command |
-| 6.5.2 | Health monitoring + alerts | PARTIAL: disks, sets, jobs, SMART parser (U on real drives); no host CPU/memory/temperature | host monitor + thresholds |
-| 6.5.3 | Scheduled backups to local/external drive | PARTIAL: catalog snapshot to disks; no scheduled data backup to external target | backup targets + schedule + restore |
-| 6.5.3 | Disaster recovery mechanism | DONE for catalog + JBOD plug-over T; DR document missing | DR doc |
-| 6.6.1 | Proxy generation | MISSING | ffmpeg/image proxies (U where ffmpeg absent) |
-| 6.6.2 | FTP module (secure transfer on LAN) | DONE: SFTP and FTPS servers T. Plain FTP deliberately not offered (insecure) | label clearly; optional plain FTP off by default |
-| 6.6.3 | Unique drive IDs | DONE T | - |
-| 6.6.4 | Folder structure preserved | DONE T | - |
-| 6.6.5 | Bulk upload/download | PARTIAL: bulk upload via UI and SFTP; bulk download zip? verify | zip download |
-| 6.6.6 | Advanced search + fuzzy | DONE (trigram, FTS) T | - |
-| 6.7.1 | Encryption at rest and in transit, RBAC | DONE (AES-GCM per file, TLS, SFTP/FTPS) T; BitLocker is key custody only | - |
-| 6.7.2 | Audit logs, compliance/audit reports | PARTIAL: tamper-evident log + verify; no report export | CSV/JSON/HTML report export |
-| 6.7.3 | ISO 27001 aligned | PARTIAL: controls exist, no mapping | docs/ISO27001.md |
-| 6.8.1 | SDK (optional) | MISSING (OpenAPI only) | Python SDK + CLI examples |
-| 6.8.2 | DFD + ER diagrams | MISSING as files | render from spec Graphviz |
-| 6.8.3 | Separate admin and user manuals | MISSING | two manuals |
-| 6.8.x | DR doc, install guide, ATP, training | PARTIAL (install, ops docs exist) | DR, ATP, training |
-| 1.B | Storage status, disk info, health, main/backup in two parts, standalone | DONE T (U on real arrays) | - |
-| 1.C | Recovery via ordinary desktop PC | PARTIAL: plain folders + README on each disk T; filesystem not checked | NTFS safeguards (below) |
-| - | Over-temperature alert + graceful shutdown | MISSING | host monitor + shutdown hook |
-| - | External API integration | PARTIAL: REST API + tokens + OpenAPI T; webhook out for alerts only | scoped API keys, event webhooks, SDK |
-| - | SMB/NFS/WebDAV | Not in RFP. Not built | optional, not planned |
+| 6.1 | All media types incl. executables | DONE | Executable group (exe, bin, msi, dll, iso) in the type map; editable in settings |
+| 6.2 | Windows OS | DONE-U | Windows build, service, netsh, volume detection cross-compile; never run on Windows |
+| 6.3 | Open source / perpetual licence | DONE | LICENSE in repo |
+| 6.4.1 | Date and device folders; partial retrieval | DONE | HTTP Range tests: prefix, suffix, past-end (416) |
+| 6.4.2 | 10+ metadata fields | DONE | |
+| 6.4.3 | 10+ users, RBAC, login tracking | DONE | 12-user test, 13 permissions, custom roles, sessions, sign-in history, force logout |
+| 6.4.5 | Versioning and restore | DONE | |
+| 6.4.6 | Duplicate detection | DONE | |
+| 6.4.7 | Periodic integrity check | DONE | scrub jobs, hash verify |
+| 6.5.1 | 200 Mbps | PARTIAL | Loopback load test only. No benchmark command and no real disk or network measurement yet |
+| 6.5.2 | Health monitoring, alerts, over-temperature shutdown | DONE-U | Host CPU, memory, temperature; shutdown after 3 hot readings. Real sensors and SMART untested |
+| 6.5.3 | Scheduled backup to local or external drive | DONE | Incremental, SHA-256 verified, catalog snapshot, verify and restore. Tested on folders; real external drive untested |
+| 6.5.3 | Disaster recovery mechanism and document | DONE | Manual JBOD move, catalog rebuild tested. DR.md |
+| 6.6.1 | Proxy generation | PARTIAL | Image thumbnails (JPEG, PNG, GIF). Video and audio proxies NOT BUILT |
+| 6.6.2 | FTP module (secure transfer on LAN) | DONE | SFTP and FTPS tested. Plain FTP exists, off by default, double gated, tested |
+| 6.6.3 | Unique drive IDs | DONE | |
+| 6.6.4 | Folder structure preserved | DONE | |
+| 6.6.5 | Bulk upload and download | DONE | Folder upload, ZIP download tested |
+| 6.6.6 | Advanced search and fuzzy | DONE | Built-in engine plus OpenSearch with fallback. OpenSearch tested only against a fake server |
+| 6.7.1 | Encryption at rest and in transit | DONE | AES-256-GCM per file, TLS, SFTP/FTPS. BitLocker = key escrow only |
+| 6.7.2 | Audit logs and compliance reports | DONE | Hash-chained log, CSV export, compliance report (HTML, JSON) |
+| 6.7.3 | ISO 27001 aligned | DONE | ISO27001.md mapping of technical controls |
+| 6.8.1 | SDK (optional) | DONE | Python SDK (stdlib), live-tested against a lab server |
+| 6.8.2 | DFD and ER diagrams | DONE | docs/diagrams (spec Graphviz plus ER from the schema) |
+| 6.8.3 | Admin and user manuals | DONE | ADMIN-MANUAL.md, USER-MANUAL.md |
+| 6.8.x | DR, install, ATP, training | DONE | DR.md, OPERATIONS.md, ATP.md, TRAINING.md. ATP not yet executed on real hardware |
+| 1.B | Storage status, disk info, main/backup in two parts | DONE-U | |
+| 1.C | Recovery via ordinary desktop PC | DONE-U | Plain NTFS folders; NTFS policy enforced; real Windows read untested |
 
-## NTFS and Windows readability
-- Design today: every disk holds plain folders (no proprietary container) and a README. File names pass SafeName (illegal characters, reserved names, trailing dots/spaces, length). Format is whatever the operator mounted; HexArch does not detect it. T for sanitisation unit tests on Linux tmpfs. U on real NTFS.
-- Gap: no filesystem type detection, no policy, no case-insensitive collision check, no 260-char path check. v1.2.0 adds all four.
+## Added by the customer on 2026-12-07
+| Request | Status | Notes |
+|---|---|---|
+| Disks on the Windows file system | DONE-U | Detection, policy refusal, alert, path and name rules tested. Real NTFS mounts untested. WINDOWS-NTFS.md |
+| Single-command Docker install that checks and sets up what is missing | DONE-U | `hexarch-setup.sh`; tested with a stub Docker and a real `--check`. Real Docker untested |
+| Static IP only, no DHCP, set from the GUI | DONE-U | Rendering for 5 network managers and rollback tested with a fake network layer. Real apply untested |
+| Time: host clock or built-in NTP | DONE-U | Own SNTP client and server tested on loopback. Real clients untested |
+| Search engine like Elasticsearch | DONE-U | OpenSearch in Compose with automatic fallback. Real OpenSearch container untested |
+| Built-in log manager, Prometheus and Grafana | DONE-U | Log store, search, chart, download, metrics tested. Prometheus and Grafana containers untested |
+| SFTP/FTP and external API integration | DONE | SFTP, FTPS, optional FTP, scoped API keys, signed webhooks, SDK |
+| Production-grade backend, easy diagnosis | DONE | /ready, support bundle, config-check, config validation at start |
+| Handover documentation | DONE | HANDOVER.md index |
+| SMB, NFS, WebDAV | NOT BUILT | Not in the RFP |

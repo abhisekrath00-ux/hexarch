@@ -63,3 +63,11 @@ An external PostgreSQL: remove the `db` service and set `HEXARCH_DATABASE_URL` o
 ## Status of testing
 
 The Compose file and scripts are syntax-checked, and HexArch is tested against PostgreSQL 16 outside Docker, including the `healthcheck` command. **Building and running the images with Docker was not possible in the build environment and is untested.** Run `./install-container.sh` on a Docker host and check `docker compose ps` shows both services healthy before relying on it.
+
+## 1.2.0 additions
+- **Single command:** `sudo ./hexarch-setup.sh` (`--check` to only report, `--yes` for no questions). It checks Docker, Compose, memory and `vm.max_map_count`, installs missing parts from `./docker-offline` or the package manager, asks for the static IP (`--interface --ip --gateway --dns`), loads images from `./images`, starts the stack. Options: `--monitoring`, `--ntp-server`, `--disks`, `--keep-ip`.
+- **No DHCP:** the host address is static; the container network uses a fixed subnet (`HEXARCH_DOCKER_SUBNET`). Inside Docker the Network page produces a host script instead of changing the host.
+- **Time:** host clock by default; the built-in NTP server is published on UDP 123 (`HEXARCH_NTP_PORT`).
+- **Search:** the `opensearch` service (internal network only, 1 GB heap, `HEXARCH_SEARCH_HEAP`). Stop it any time; HexArch falls back to its built-in search. Needs about 2 GB RAM and `vm.max_map_count=262144`.
+- **Monitoring:** add `-f docker-compose.monitoring.yml` for Prometheus and Grafana (provisioned dashboard). Set `HEXARCH_METRICS_TOKEN`.
+- **Untested:** none of the container pieces above have run on a real Docker host.
