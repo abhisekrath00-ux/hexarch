@@ -198,6 +198,9 @@ func (a *App) runJob(ctx context.Context, j *JobRec) {
 	}
 	a.DB.Exec(`UPDATE jobs SET state='done', finished=? WHERE id=?`, now(), j.ID)
 	a.Emit("job.done", map[string]any{"id": j.ID, "kind": j.Kind, "set": j.SetID})
+	if j.Kind == "rebuild" || j.Kind == "resync" {
+		a.RefreshStandalone(j.SetID) // the rebuilt disk gets its README and file list, and is checked
+	}
 }
 
 // ---------------------------------------------------------------- rate limit
@@ -297,6 +300,9 @@ func (a *App) copyVerified(ctx context.Context, src, dstRoot, rel, tmpID, wantSH
 	if err := os.Rename(tmp, dst); err != nil {
 		os.Remove(tmp)
 		return n, err
+	}
+	if st, e := os.Stat(src); e == nil {
+		os.Chtimes(dst, st.ModTime(), st.ModTime()) // keep the capture date on rebuilt copies
 	}
 	return n, nil
 }

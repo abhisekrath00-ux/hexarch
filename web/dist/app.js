@@ -175,6 +175,14 @@ PAGE.sets = async el => {
   el.querySelectorAll('[data-svc]').forEach(b => b.onclick = guard(async () => { await POST('/sets/' + b.dataset.svc + '/service', { on: b.dataset.on === 'true' }); draw() }));
   el.querySelectorAll('[data-rep]').forEach(b => b.onclick = guard(async () => { const n = prompt('New disk ID to rebuild onto (free or spare):\n' + S.sum.disks.filter(d => !d.set_id && d.state === 'ONLINE').map(d => d.disk_id).join(', ')); if (!n) return; await POST('/sets/' + b.dataset.rep + '/replace', { failed: b.dataset.failed, new: n }); toast('Rebuild started'); draw() }));
   el.querySelectorAll('[data-conv]').forEach(b => b.onclick = guard(async () => { const n = prompt('Disk ID to add for P1 to P2 conversion:'); if (!n) return; await POST('/sets/' + b.dataset.conv + '/convert', { profile: 'P2', disk: n }); toast('Conversion started'); draw() }));
+  const sa = document.createElement('div'); sa.className = 'card'; sa.style.marginTop = '14px'; el.append(sa);
+  const drawSA = async () => {
+    const r = await GET('/standalone');
+    sa.innerHTML = `<div class="row"><h3 class="grow" style="margin:0">Standalone readability</h3><button class="btn sm" id="sa1">Check now</button><button class="btn sm" id="sa2">Deep check (re-reads every file)</button></div><div class="mut" style="margin:6px 0">Could this one disk be pulled out, plugged into a Windows PC, and give back every file of its set as plain files? Also writes the Windows README and FILE-LIST.csv on the disk. Runs daily on its own.</div><table><tr><th>Disk</th><th>Set</th><th>Files</th><th>Result</th></tr>${S.sum.disks.filter(d => d.set_id).map(d => { const x = r[d.disk_id]; return `<tr><td class="mono">${esc(d.disk_id)}</td><td>${esc(d.set_id)}</td><td>${x ? x.present + ' of ' + x.expected_files : '-'}</td><td>${x ? `<span class="pill ${x.ok ? 'ONLINE' : 'FAILED'}"><i class="dot"></i>${esc(x.verdict)}</span>${(x.notes || []).map(n => `<div class="mut">${esc(n)}</div>`).join('')}${[...x.missing, ...x.damaged, ...x.windows_name_problems].slice(0, 3).map(i => `<div class="mut mono">${esc(i.path)}: ${esc(i.reason)}</div>`).join('')}` : '<span class="mut">not checked yet</span>'}</td></tr>` }).join('')}</table>`;
+    $('#sa1', sa).onclick = guard(async () => { await POST('/standalone/check', {}); toast('Standalone check done'); drawSA() });
+    $('#sa2', sa).onclick = guard(async () => { toast('Deep check running, this can take a while'); await POST('/standalone/check', { deep: true }); toast('Deep check done'); drawSA() });
+  };
+  drawSA();
 };
 PAGE.files = async el => {
   let path = S.path || '';

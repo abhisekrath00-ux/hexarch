@@ -112,7 +112,7 @@ folder "Data". Every file is stored as an ordinary file, in folders:
 
     Data / <Project or user> / <Document type> / <Year> / <Month> / <Date> / [device] / file
 
-A second disk in the same set holds an identical copy. Disk ID:  %s
+Every other disk in the same set holds an identical copy. Disk ID:  %s
 Set: %s   Role: %s
 
 Older versions of a file are in ".versions" folders next to it.

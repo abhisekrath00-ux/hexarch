@@ -1065,6 +1065,25 @@ func (s *Server) table() []Route {
 		c.W.Write(b)
 	})
 	add("POST", "/keys/lock", Admin, "Encryption", "Lock the key ring (encrypted files become unreadable until unlock).", func(c *Ctx) { a.LockKeys(c.uname()); c.done() })
+	add("GET", "/standalone", Admin, "Disks", "Last standalone readability result per disk (could this one disk be plugged into a Windows PC and give back everything of its set).", func(c *Ctx) { c.ok(a.LastStandalone()) })
+	add("POST", "/standalone/check", Admin, "Disks", "Run the standalone readability check. Body {disk, deep}: one disk or all set disks; deep re-reads every file and checks its checksum. Also rewrites the Windows README and FILE-LIST.csv on the disk.", func(c *Ctx) {
+		var b struct {
+			Disk string `json:"disk"`
+			Deep bool   `json:"deep"`
+		}
+		c.in(&b)
+		if b.Disk == "" {
+			c.ok(a.StandaloneCheckAll(b.Deep, c.uname()))
+			return
+		}
+		rep, err := a.StandaloneCheck(b.Disk, b.Deep)
+		if err != nil {
+			c.bad(err)
+			return
+		}
+		a.WriteStandaloneArtifacts(b.Disk, rep)
+		c.ok(rep)
+	}, "", "{disk?, deep?}")
 	add("GET", "/bitlocker/status", Admin, "Encryption", "BitLocker status per disk (Windows host: manage-bde). On other hosts it says what is not possible.", func(c *Ctx) { c.ok(a.BitLockerStatus()) })
 	add("POST", "/bitlocker/{id}/enable", Admin, "Encryption", "Turn BitLocker on for a disk (Windows host). Needs an unlocked key ring and the confirmation text ENABLE <disk>. The recovery password is stored sealed.", func(c *Ctx) {
 		var b core.BitLockerReq

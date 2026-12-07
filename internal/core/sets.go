@@ -287,6 +287,7 @@ func (a *App) CreateSet(profile string, diskIDs []string, label, user string) (*
 	}
 	a.RecomputeSet(setID)
 	a.Audit(user, "", "set.create", setID, "ok", profile+" disks="+strings.Join(ids, ","))
+	defer a.RefreshStandalone(setID)
 	a.Alert("INFO", "set.created", setID, fmt.Sprintf("Set %s created (%s) from disks %s.", setID, ProfileName(profile), strings.Join(ids, ", ")), "", "")
 	return a.GetSet(setID)
 }

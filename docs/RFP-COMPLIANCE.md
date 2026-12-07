@@ -43,7 +43,7 @@ Re-checked line by line against the RFP (20 pages) and the v1.6.0 code. Status w
 | 1.B.4 | Hardware and software from the same OEM | NOT SOFTWARE | Commercial |
 | 1.C.1 to 1.C.4 | Helium disks, 18 TB or more, 7200 rpm | NOT SOFTWARE | NTFS note for 24 TB drives: format with 64K clusters (WINDOWS-NTFS.md) |
 | 1.C.5 | 200 Mbps or more | BUILT, NOT RUN ON REAL | `hexarch bench`. Only a RAM-backed run done |
-| 1.C.6 | Readable on a desktop PC without special software | PARTIAL | See scope of work above |
+| 1.C.6 | Readable on a desktop PC without special software | COVERED, untested on real Windows | See the section "1.C.6" at the end and STANDALONE-READABILITY.md |
 | 1.C.7 | Disk level redundancy | TESTED | Mirror (2 copies) and 1:2 (3 copies), rebuild, scrub, hot spare, disk-failure tests |
 
 ## Appendix A, 2 to 5 and 7, 8 (servers, switches, firewall, rack, room, installation)
@@ -111,3 +111,7 @@ All NOT SOFTWARE: server, 16-port 10GbE switch, 24-port 1GbE switch, firewall, r
 2. Run `hexarch bench`, ATP.md and a trial import on the real server and disks.
 3. Real Windows (service, NTFS, drive letters) has never been run.
 4. A second JBOD as a named "backup storage unit" is a backup target, not a live mirror.
+
+
+## 1.C.6 Pull one disk, read it on a Windows PC (v1.9.0)
+Verified per case in [STANDALONE-READABILITY.md](STANDALONE-READABILITY.md): every disk of a set holds the complete plain tree of its set, with a Windows README and FILE-LIST.csv, and a self-check (dashboard, CLI, API, daily alert). Exceptions (pending copies, several sets, encryption on, trash, non-NTFS) are listed there. Tested on Linux; untested on a real Windows PC.

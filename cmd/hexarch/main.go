@@ -24,7 +24,7 @@ import (
 	"github.com/hexmon/hexarch/web"
 )
 
-var version = "1.8.0"
+var version = "1.9.0"
 
 // stopCh lets the Windows service wrapper ask serve to shut down.
 var stopCh = make(chan struct{})
@@ -135,6 +135,8 @@ func usage() {
   hexarch release             planned switchover: release the disks
   hexarch rebuild-catalog     rebuild the catalog from the manifests on the disks
   hexarch verify-audit        verify the audit hash chain
+  hexarch standalone-check [deep]   can each single disk be read alone on a Windows PC? (deep re-reads every file)
+  hexarch decrypt -in F -out O      free offline decrypt tool for encrypted files
   hexarch netcfg --interface IF --address IP/NN [--gateway GW] [--dns A,B] [--apply]
                               show or apply a static IP (never DHCP), with automatic rollback
   hexarch healthcheck         exit 0 when the local server is healthy (used by containers)
@@ -268,6 +270,25 @@ func cli(cmd, path string, args []string) {
 		r, err := a.RebuildCatalog("cli")
 		check(err)
 		pj(r)
+	case "standalone-check":
+		// hexarch standalone-check [deep] : can each single disk be read alone on a Windows PC?
+		a.Start()
+		deep := len(args) > 0 && args[0] == "deep"
+		bad := 0
+		for _, r := range a.StandaloneCheckAll(deep, "cli") {
+			mark := "PASS"
+			if !r.OK {
+				mark = "FAIL"
+				bad++
+			}
+			fmt.Printf("%s  %s  set %s  %d/%d files  %s\n", mark, r.DiskID, r.SetID, r.Present, r.Expected, r.Verdict)
+			for _, i := range append(append(r.Missing, r.Damaged...), r.NTFSIssues...) {
+				fmt.Printf("      %s: %s\n", i.Path, i.Reason)
+			}
+		}
+		if bad > 0 {
+			os.Exit(2)
+		}
 	case "verify-audit":
 		id, n, err := a.VerifyAudit()
 		if err != nil {

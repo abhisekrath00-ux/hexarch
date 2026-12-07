@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9.0
+- Standalone readability (RFP 1.C.6): any single disk of a set holds the complete plain tree of its set. New self-check per disk (dashboard card on Storage sets, `hexarch standalone-check [deep]`, GET /standalone, POST /standalone/check, daily warning alert).
+- Each set disk now gets `READ ME FIRST (Windows).txt` and `FILE-LIST.csv` in its root, refreshed daily, after rebuilds and when a set is created.
+- Fix: file modified dates are now the capture date (before, the upload time). Rebuilt copies keep it.
+- Fix: stored paths are kept under the Windows 259 character limit, including the later `.versions` copy.
+- docs/STANDALONE-READABILITY.md lists every case where one disk does not hold everything.
+- Tested on Linux only; not on a real Windows PC.
+
 ## 1.8.0
 - Algorithm suites for encryption at rest (off by default, chosen on the Encryption page): AES-256-GCM (default), XChaCha20-Poly1305, and two post-quantum hybrid suites (X25519 + ML-KEM-768 key wrapping, FIPS 203, from the Go standard library). Hybrid suites encrypt with public keys only, so uploads work while the key ring is locked. New API: PUT /keys/suite.
 - Fix: the free offline decrypt tool promised in the docs did not exist. `hexarch decrypt -in FILE_OR_FOLDER -out OUT` now works with no server or database (password or shares).

@@ -417,6 +417,10 @@ func (a *App) haLoop(ctx context.Context) {
 				a.PurgeTrash(false, "system")
 			}
 			a.pollSMART()
+			if now()-a.DB.MetaInt("last_standalone") >= 24*3600 && len(a.ListDisks(false)) > 0 {
+				a.DB.SetMeta("last_standalone", fmt.Sprint(now()))
+				a.StandaloneCheckAll(false, "system")
+			}
 		}
 	}
 }

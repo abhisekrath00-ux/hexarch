@@ -753,6 +753,15 @@ func (a *App) putOnce(req PutReq, excl map[string]bool, notes *[]string) (*FileR
 		}
 		prevRel = verRel
 	}
+	// keep the stored path, and the path of a later ".versions" copy, inside the Windows limit of 259 characters
+	if over := len(dir) + 2*len(name) + 50 + len("X:\\Data\\") - windowsMaxPath; over > 0 {
+		ext := path.Ext(name)
+		base := strings.TrimSuffix(name, ext)
+		cut := (over + 1) / 2
+		if len(base)-cut >= 8 {
+			name = base[:len(base)-cut] + ext
+		}
+	}
 	finalRel := dir + "/" + name
 	// collision with an orphan or case-variant on disk
 	for i := 2; ; i++ {
@@ -781,6 +790,7 @@ func (a *App) putOnce(req PutReq, excl map[string]bool, notes *[]string) (*FileR
 			dst := filepath.Join(m.disk.MountPath, "Data", filepath.FromSlash(finalRel))
 			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err == nil {
 				if err := os.Rename(m.tmp, dst); err == nil {
+					os.Chtimes(dst, req.AcqTime, req.AcqTime) // file date = capture date, as seen on any PC
 					okRoots = append(okRoots, m.disk.MountPath)
 					okDisks = append(okDisks, m.disk)
 					continue
