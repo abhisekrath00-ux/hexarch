@@ -14,7 +14,7 @@ import (
 
 // serialCol lists the tables whose auto-generated key is read back after INSERT.
 var serialCol = map[string]string{
-	"users": "id", "api_tokens": "id", "files": "rid", "policies": "id", "templates": "id",
+	"users": "id", "api_tokens": "id", "webhooks": "id", "files": "rid", "policies": "id", "templates": "id",
 	"alerts": "id", "audit": "id", "jobs": "id", "saved_searches": "id",
 }
 
