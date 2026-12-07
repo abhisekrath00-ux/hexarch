@@ -223,6 +223,9 @@ func permFor(rt Route) string {
 	case Write:
 		return "files.write"
 	case Auditor:
+		if strings.HasPrefix(strings.TrimPrefix(rt.Path, "/api/v1"), "/reports") {
+			return "reports.export"
+		}
 		return "audit.read"
 	case Admin:
 		p := strings.TrimPrefix(rt.Path, "/api/v1")

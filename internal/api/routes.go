@@ -617,6 +617,23 @@ func (s *Server) table() []Route {
 		c.ok(a.LoginHistory(u.Name, 100))
 	})
 
+	add("GET", "/reports/audit", Auditor, "Reports", "Audit log as CSV. Query: from, to (unix seconds).", func(c *Ctx) {
+		c.W.Header().Set("Content-Type", "text/csv")
+		c.W.Header().Set("Content-Disposition", `attachment; filename="hexarch-audit.csv"`)
+		a.WriteAuditCSV(c.W, int64(c.qi("from", 0)), int64(c.qi("to", 0)))
+		a.Audit(c.uname(), c.ip(), "report.audit", "csv", "ok", "")
+	}, "from,to")
+	add("GET", "/reports/compliance", Auditor, "Reports", "Compliance report (users, roles, sign-ins, integrity, controls). format=json or html (printable).", func(c *Ctx) {
+		rep := a.ComplianceReport()
+		a.Audit(c.uname(), c.ip(), "report.compliance", c.q("format"), "ok", "")
+		if c.q("format") == "html" {
+			c.W.Header().Set("Content-Type", "text/html; charset=utf-8")
+			io.WriteString(c.W, rep.HTML())
+			return
+		}
+		c.ok(rep)
+	}, "format")
+
 	// ---- network, time, host, logs, metrics
 	add("GET", "/network", Admin, "Network", "Interfaces, addresses, gateway, DNS, detected network manager, pending change.", func(c *Ctx) { c.ok(a.NetworkState()) })
 	add("POST", "/network/validate", Admin, "Network", "Check a static configuration without applying it. Returns the generated files and commands.", func(c *Ctx) {

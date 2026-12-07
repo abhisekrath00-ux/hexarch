@@ -49,6 +49,16 @@ func TestOpsEndpoints(t *testing.T) {
 	anon.must(401, "GET", "/api/v1/metrics", nil)
 	anon.tok = "prom-token-0123456789abcdef"
 	anon.must(401, "GET", "/api/v1/users", nil) // the token opens nothing else
+	if code, b := adm.do("GET", "/api/v1/reports/audit", nil, nil); code != 200 || !strings.HasPrefix(string(b), "id,time_utc,user") || !strings.Contains(string(b), "auth.login") {
+		t.Fatalf("audit csv %d %.200s", code, b)
+	}
+	rep := adm.must(200, "GET", "/api/v1/reports/compliance", nil)
+	if rep["audit_chain"].(map[string]any)["intact"] != true || len(rep["iso27001_controls_supported"].([]any)) < 5 {
+		t.Fatalf("compliance %v", rep)
+	}
+	if code, b := adm.do("GET", "/api/v1/reports/compliance?format=html", nil, nil); code != 200 || !strings.Contains(string(b), "<h1>") || !strings.Contains(string(b), "intact") {
+		t.Fatalf("html report %d", code)
+	}
 	// permissions: a standard user cannot see logs, metrics or the network page
 	adm.must(200, "POST", "/api/v1/users", map[string]any{"name": "bob", "password": "Temp-Passw0rd!1", "role": "standard"})
 	bob := login(t, c, "bob", "Temp-Passw0rd!1")
