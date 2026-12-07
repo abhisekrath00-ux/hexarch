@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.10.0
+Production-grade pass, milestone 1: supply chain and security assurance.
+- Go toolchain pinned to go1.26.11. `govulncheck` on the binary: 0 findings (go1.26.6 had 12 standard library findings).
+- Fixed: a corrupt chunk size in an encrypted file header could panic the reader (found by fuzzing). Now returns an error.
+- New: SBOM (CycloneDX), ed25519 signed `SHA256SUMS`, `cmd/hexsign`, `keys/release.pub`, offline module bundle script, security scan script.
+- New tests: authorization matrix over all routes, CSRF, lockout, injection and traversal, fuzz targets.
+- New docs: SECURITY-ASSURANCE, SUPPORT-LIFECYCLE; release verification and reproducible-build notes in RELEASE.
+
 ## 1.9.0
 - Standalone readability (RFP 1.C.6): any single disk of a set holds the complete plain tree of its set. New self-check per disk (dashboard card on Storage sets, `hexarch standalone-check [deep]`, GET /standalone, POST /standalone/check, daily warning alert).
 - Each set disk now gets `READ ME FIRST (Windows).txt` and `FILE-LIST.csv` in its root, refreshed daily, after rebuilds and when a set is created.

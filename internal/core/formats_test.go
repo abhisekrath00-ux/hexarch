@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"strings"
 	"testing"
 )
@@ -91,7 +90,7 @@ func TestUniversalFormats(t *testing.T) {
 	// classification is stable across calls
 	for i := 0; i < 20; i++ {
 		if _, c := a.DocType("x.dwg"); c != "CAD" {
-			t.Fatal(fmt.Sprintf("dwg is %s", c))
+			t.Fatalf("dwg is %s", c)
 		}
 	}
 }

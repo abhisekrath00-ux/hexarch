@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"time"
 )
 
 var defaultTypeMap = map[string][]string{
@@ -256,4 +255,3 @@ func (a *App) Resolve(project, doctype, ext, endpoint string, tags []string) (pr
 	return
 }
 
-func today() string { return time.Now().Format("2006-01-02") }

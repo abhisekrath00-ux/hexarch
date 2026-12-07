@@ -3,7 +3,6 @@ package core
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -420,6 +419,5 @@ func (a *App) Capacity() []CapacityRow {
 	return out
 }
 
-func existsDir(p string) bool { st, err := os.Stat(p); return err == nil && st.IsDir() }
 
 var _ = filepath.Join

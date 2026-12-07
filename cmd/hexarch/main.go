@@ -24,7 +24,7 @@ import (
 	"github.com/hexmon/hexarch/web"
 )
 
-var version = "1.9.0"
+var version = "1.10.0"
 
 // stopCh lets the Windows service wrapper ask serve to shut down.
 var stopCh = make(chan struct{})

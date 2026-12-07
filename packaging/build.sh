@@ -2,7 +2,7 @@
 # Build release archives into dist/. Usage: packaging/build.sh [version]
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VER="${1:-1.9.0}"
+VER="${1:-1.10.0}"
 rm -rf dist; mkdir -p dist
 for t in linux/amd64 linux/arm64 windows/amd64; do
   os=${t%/*}; arch=${t#*/}; name="hexarch-$VER-$os-$arch"
@@ -14,5 +14,11 @@ for t in linux/amd64 linux/arm64 windows/amd64; do
   else cp packaging/install.sh "$d/"; chmod +x "$d/install.sh"; tar -C dist -czf "dist/$name.tar.gz" "$name"; fi
   rm -rf "$d"
 done
+scripts/sbom.sh "dist/hexarch-$VER.sbom.cdx.json"
+KEY="${HEXARCH_RELEASE_KEY:-$HOME/.hexarch-release/release.key}"
 (cd dist && sha256sum * > SHA256SUMS)
+if [ -f "$KEY" ]; then
+  go run ./cmd/hexsign sign -key "$KEY" dist/SHA256SUMS
+  go run ./cmd/hexsign verify -pub keys/release.pub dist/SHA256SUMS
+else echo "WARNING: no release key at $KEY, SHA256SUMS is not signed"; fi
 ls -la dist

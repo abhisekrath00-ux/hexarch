@@ -221,6 +221,9 @@ func NewReaderKeys(r io.ReaderAt, size int64, dk []byte, priv *HybridPriv) (*Rea
 }
 
 func newReader(r io.ReaderAt, size int64, gcm cipher.AEAD, prefix []byte, plen int, shift uint8, hdr int64) (*Reader, error) {
+	if shift < 10 || shift > 26 {
+		return nil, errors.New("encrypted file header is corrupt (chunk size)")
+	}
 	cs := int64(1) << shift
 	body := size - hdr
 	if body < tagSize {
@@ -252,6 +255,9 @@ func (r *Reader) loadChunk(idx int64) error {
 	end := start + r.cs + tagSize
 	if end > r.encSize {
 		end = r.encSize
+	}
+	if end <= start {
+		return errors.New("encrypted file truncated")
 	}
 	buf := make([]byte, end-start)
 	if _, err := r.r.ReadAt(buf, start); err != nil && err != io.EOF {

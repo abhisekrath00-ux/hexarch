@@ -2,6 +2,8 @@ module github.com/hexmon/hexarch
 
 go 1.26.6
 
+toolchain go1.26.11
+
 require (
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/pkg/sftp v1.13.13
