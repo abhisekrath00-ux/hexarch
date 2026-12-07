@@ -107,7 +107,7 @@ All NOT SOFTWARE: server, 16-port 10GbE switch, 24-port 1GbE switch, firewall, r
 
 ## Gaps that need a decision or real hardware
 
-1. Encryption default versus software-free recovery on a desktop PC (see scope of work).
+1. DECIDED by the user: per-file encryption stays OFF by default (software-free recovery on any PC) and can be turned on when required.
 2. Run `hexarch bench`, ATP.md and a trial import on the real server and disks.
 3. Real Windows (service, NTFS, drive letters) has never been run.
 4. A second JBOD as a named "backup storage unit" is a backup target, not a live mirror.

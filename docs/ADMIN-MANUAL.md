@@ -39,6 +39,7 @@ Integrations page: API keys, webhooks, backup to an external drive (set `backup_
 High availability page and DR.md. Always power the other server off first.
 
 ## 10. Encryption
+**Decision (user, Dec 2026): per-file encryption is OFF by default and can be switched on when required.** With it off, every disk opens on any Windows PC with no special software (RFP 1.C.6). Turn it on per policy (Policies page, Encrypt) or for everything (setting `encryption_mode`), or use BitLocker, when a site needs encryption at rest (RFP 6.7.1). Transfers are always encrypted (TLS, SFTP, FTPS).
 Encryption page: unlock with the passphrase after each restart if encryption is on. Store the data key escrow and BitLocker recovery keys in a second safe place.
 
 ## 11. Updates

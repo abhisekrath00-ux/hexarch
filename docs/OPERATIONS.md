@@ -68,6 +68,7 @@ If A later boots, it sees the newer epoch and freezes writes. Reinstall or keep 
 - RFP note: 1:1 does not survive two disks failing or the room being lost. Keep an offline copy (a third disk set rotated off-site) for that.
 
 ## 7. Encryption
+**Decision (user, Dec 2026): per-file encryption is OFF by default and can be switched on when required.** With it off, every disk opens on any Windows PC with no special software (RFP 1.C.6). Turn it on per policy (Policies page, Encrypt) or for everything (setting `encryption_mode`), or use BitLocker, when a site needs encryption at rest (RFP 6.7.1). Transfers are always encrypted (TLS, SFTP, FTPS).
 
 Keys page: create the key ring (passphrase, or k-of-n split shares). Policies with *Encrypt* store those files with AES-256-GCM. After a restart the key ring is locked; unlock it (encrypted files are unreadable while locked). Write the passphrase or shares down offline: nobody can recover them.
 

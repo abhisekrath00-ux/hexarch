@@ -8,3 +8,6 @@
 - Audit: append-only hash chain; verify with `hexarch verify-audit`.
 - HA: epoch fencing stops two servers writing the same disks. Fencing a dead server is manual unless `ha_fence_command` is set.
 - Not covered: protection against someone with root on the server, physical theft of unencrypted disks, ransomware that has the admin password. Keep an offline copy.
+
+## Encryption default
+**Decision (user, Dec 2026): per-file encryption is OFF by default and can be switched on when required.** With it off, every disk opens on any Windows PC with no special software (RFP 1.C.6). Turn it on per policy (Policies page, Encrypt) or for everything (setting `encryption_mode`), or use BitLocker, when a site needs encryption at rest (RFP 6.7.1). Transfers are always encrypted (TLS, SFTP, FTPS).
