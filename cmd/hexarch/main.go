@@ -47,6 +47,8 @@ func main() {
 		fmt.Println("HexArch", version)
 	case "serve":
 		serve(*cfgPath)
+	case "menu":
+		menu(*cfgPath)
 	case "help", "--help", "-h":
 		usage()
 	default:
@@ -65,6 +67,8 @@ func usage() {
 	fmt.Print(`HexArch ` + version + `  archival storage
 
   hexarch serve               run the server (web UI + API + ingest)
+  hexarch menu                interactive admin menu
+  hexarch lab                 demo with simulated disks (no hardware)
   hexarch status              node, disks, sets, alerts
   hexarch user add NAME ROLE  create a user (role admin|standard|auditor); password is prompted
   hexarch user reset NAME     reset a password
