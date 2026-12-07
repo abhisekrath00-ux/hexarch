@@ -68,7 +68,9 @@ func TestLoad(t *testing.T) {
 	}
 	words := []string{"sensor", "run3", "tag7", "sensor-0042", "Proj05", "sensr"}
 	run("search (text, paged 50)", 1, 100, func(u, i int) { a.Search(adm, SearchQuery{Q: words[i%len(words)], Limit: 50}) })
-	run("search (text, paged 50)", 20, 25, func(u, i int) { a.Search(adm, SearchQuery{Q: words[(u+i)%len(words)], Limit: 50, Offset: 50 * (i % 3)}) })
+	run("search (text, paged 50)", 20, 25, func(u, i int) {
+		a.Search(adm, SearchQuery{Q: words[(u+i)%len(words)], Limit: 50, Offset: 50 * (i % 3)})
+	})
 	run("filter project+type", 20, 25, func(u, i int) {
 		a.Search(adm, SearchQuery{Project: fmt.Sprintf("Proj%02d", (u+i)%20), DocType: "Data", Limit: 50})
 	})

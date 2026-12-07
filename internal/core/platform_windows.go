@@ -34,3 +34,20 @@ func isMountPoint(path string) bool {
 	b := trimSlash(path)
 	return equalFoldPath(a, b)
 }
+
+// FileSystemOf reports the volume filesystem name (NTFS, exFAT, ReFS ...).
+func FileSystemOf(path string) FSInfo {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return classifyFS("")
+	}
+	root := make([]uint16, 512)
+	if err := windows.GetVolumePathName(p, &root[0], uint32(len(root))); err != nil {
+		return classifyFS("")
+	}
+	name := make([]uint16, 64)
+	if err := windows.GetVolumeInformation(&root[0], nil, 0, nil, nil, nil, &name[0], uint32(len(name))); err != nil {
+		return classifyFS("")
+	}
+	return classifyFS(windows.UTF16ToString(name))
+}

@@ -174,6 +174,8 @@ var Defaults = map[string]string{
 	"smart_pending_crit":             "50",
 	"smart_poll_seconds":             "300",
 	"health_poll_seconds":            "10",
+	"filesystem_policy":              "ntfs",
+	"max_path_len":                   "240",
 	"free_warn_pct":                  "15",
 	"alert_repeat_minutes":           "15",
 	"alert_escalate_minutes":         "60",

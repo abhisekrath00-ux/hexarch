@@ -79,6 +79,11 @@ func (a *App) checkDisk(d *DiskRec) {
 		a.diskBack(d)
 	}
 	a.ClearAlert("disk.missing." + d.DiskID)
+	if fi := FileSystemOf(d.MountPath); !fi.NTFS && a.DB.Setting("filesystem_policy") == FSPolicyNTFS && !a.Cfg.AllowNonMountpoint {
+		a.Alert("WARNING", "disk.not_ntfs", d.DiskID, fmt.Sprintf("Disk %s is formatted as %s, not NTFS. It will not be readable on a Windows PC without extra drivers.", d.DiskID, fi.Type), "Copy the data to an NTFS disk, or set filesystem_policy to any.", "fs."+d.DiskID)
+	} else {
+		a.ClearAlert("fs." + d.DiskID)
+	}
 	if total > 0 {
 		pct := 100 * float64(free) / float64(total)
 		if pct < float64(a.DB.SettingInt("free_warn_pct")) && d.SetID != "" {

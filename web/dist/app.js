@@ -1,0 +1,312 @@
+/* HexArch web UI. Vanilla JS, no build step, no CDN. Talks to /api/v1. */
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtB = n => { n = +n || 0; const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']; let i = 0; while (n >= 1000 && i < 5) { n /= 1000; i++ } return (i ? n.toFixed(n < 10 ? 2 : 1) : n) + ' ' + u[i] };
+const fmtT = t => t ? new Date(t * 1000).toLocaleString() : '-';
+const ago = t => { if (!t) return '-'; const s = Date.now() / 1000 - t; if (s < 60) return 'just now'; if (s < 3600) return (s / 60 | 0) + ' min ago'; if (s < 86400) return (s / 3600 | 0) + ' h ago'; return (s / 86400 | 0) + ' d ago' };
+const S = { me: null, page: 'dashboard', sum: null, timer: null };
+
+async function api(method, path, body, opts = {}) {
+  const o = { method, headers: { 'X-HexArch': '1' }, credentials: 'same-origin' };
+  if (body !== undefined) { if (body instanceof Blob || body instanceof ArrayBuffer) o.body = body; else { o.body = JSON.stringify(body); o.headers['Content-Type'] = 'application/json' } }
+  const r = await fetch('/api/v1' + path, o);
+  if (r.status === 401 && !opts.quiet) { S.me = null; render(); throw new Error('Signed out') }
+  if (!r.ok) { let m = r.statusText; try { m = (await r.json()).error || m } catch (e) { } throw new Error(m) }
+  const ct = r.headers.get('content-type') || '';
+  return ct.includes('json') ? r.json() : r;
+}
+const GET = (p, q) => api('GET', p + (q ? '?' + new URLSearchParams(Object.fromEntries(Object.entries(q).filter(([, v]) => v !== '' && v != null))) : ''));
+const POST = (p, b) => api('POST', p, b ?? {}); const PUT = (p, b) => api('PUT', p, b); const DEL = p => api('DELETE', p);
+
+function toast(msg, kind = 'ok') { const d = document.createElement('div'); d.className = 'toast ' + kind; d.textContent = msg; $('#toasts').append(d); setTimeout(() => d.remove(), kind === 'err' ? 8000 : 3500) }
+const guard = fn => async (...a) => { try { return await fn(...a) } catch (e) { toast(e.message, 'err') } };
+function modal(html, onmount) { const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = '<div class="card">' + html + '</div>'; m.onclick = e => { if (e.target === m) m.remove() }; document.body.append(m); onmount && onmount(m); return m }
+const IC = {
+  dashboard: '<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>',
+  enclosure: '<rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01M6 18h.01"/>',
+  sets: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  alerts: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  jobs: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  policies: '<path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/>',
+  ingest: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+  audit: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M10 9H8M16 13H8M16 17H8"/>',
+  ha: '<path d="m8 3-4 4 4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>',
+  keys: '<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
+  lock: '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  unlock: '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  theme: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor"/>',
+  heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+};
+const ic = (n, s = 16) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n] || ''}</svg>`;
+const logo = '<svg viewBox="0 0 32 32"><path d="M16 2l12 7v14l-12 7L4 23V9z" fill="var(--pri)"/><path d="M11 11v10M21 11v10M11 16h10" stroke="#fff" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg>';
+
+/* ---------- charts ---------- */
+function donut(parts, size = 150, label = '') {
+  const tot = parts.reduce((a, p) => a + p.v, 0) || 1; let a0 = -Math.PI / 2, out = ''; const R = 56, C = 2 * Math.PI * R; let off = 0;
+  parts.forEach(p => { const len = C * p.v / tot; out += `<circle r="${R}" cx="75" cy="75" fill="none" stroke="${p.c}" stroke-width="16" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}" transform="rotate(-90 75 75)" style="transition:stroke-dasharray 1s"><title>${esc(p.n)}: ${fmtB(p.v)}</title></circle>`; off += len });
+  return `<svg width="${size}" height="${size}" viewBox="0 0 150 150"><circle r="${R}" cx="75" cy="75" fill="none" stroke="color-mix(in srgb,var(--mut) 20%,transparent)" stroke-width="16"/>${out}<text x="75" y="80" text-anchor="middle" style="font-size:18px;font-weight:800;fill:var(--tx)">${esc(label)}</text></svg>`;
+}
+function bars(data, w = 520, h = 140) {
+  if (!data.length) return '<div class="mut">No uploads in the last 30 days.</div>';
+  const mx = Math.max(...data.map(d => d.bytes), 1), bw = Math.min(26, Math.max(4, (w - 20) / data.length - 3));
+  return `<svg viewBox="0 0 ${w} ${h + 20}" width="100%">` + data.map((d, i) => { const bh = Math.max(2, d.bytes / mx * h); return `<rect x="${10 + i * (bw + 3)}" y="${h - bh}" width="${bw}" height="${bh}" rx="3" fill="var(--pri)"><title>${d.day}: ${d.files} files, ${fmtB(d.bytes)}</title></rect>`; }).join('') + `<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9b6aff"/><stop offset="1" stop-color="#6a8cff"/></linearGradient></defs><text x="10" y="${h + 15}">${esc(data[0].day)}</text><text x="${w - 10}" y="${h + 15}" text-anchor="end">${esc(data[data.length - 1].day)}</text></svg>`;
+}
+
+/* ---------- shell ---------- */
+const PAGES = [
+  ['dashboard', 'Dashboard', 'dashboard'], ['enclosure', 'Enclosure', 'enclosure'], ['sets', 'Storage sets', 'sets'], ['files', 'Files', 'folder'], ['search', 'Search', 'search'],
+  ['alerts', 'Alerts', 'alerts'], ['jobs', 'Jobs', 'jobs'], ['policies', 'Policies', 'policies'], ['ingest', 'Ingest', 'ingest'], ['users', 'Users', 'users'], ['audit', 'Audit log', 'audit'], ['ha', 'High availability', 'ha'], ['keys', 'Encryption', 'keys'], ['settings', 'Settings', 'settings']
+];
+function theme(t) { document.documentElement.dataset.theme = t; localStorage.setItem('hx-theme', t) }
+theme(localStorage.getItem('hx-theme') || 'dark');
+
+async function render() {
+  clearInterval(S.timer);
+  const app = $('#app');
+  if (!S.me) {
+    let st = {}; try { st = await api('GET', '/setup/status', undefined, { quiet: true }) } catch (e) { }
+    if (!st.needs_setup) { try { const m = await api('GET', '/me', undefined, { quiet: true }); S.me = m; return render() } catch (e) { } }
+    app.innerHTML = `<div class="login"><form class="card" id="lf"><div class="brand" style="padding:0 0 14px">${logo}<span>HexArch</span></div>
+      <div class="mut" style="margin-bottom:6px">${st.needs_setup ? 'First run: create the administrator account.' : 'Sign in to the archive'}</div>
+      ${st.needs_setup ? '<label>Organisation</label><input name="org" style="width:100%" placeholder="Your organisation">' : ''}
+      <label>User name</label><input name="name" style="width:100%" autofocus value="${st.needs_setup ? 'admin' : ''}"><label>Password</label><input name="password" type="password" style="width:100%">
+      <div class="mut" style="font-size:12px;margin-top:6px">${st.needs_setup ? 'At least 12 characters, mixed case, a digit and a symbol.' : ''}</div>
+      <button class="btn pri" style="width:100%;margin-top:16px">${st.needs_setup ? 'Create administrator' : 'Sign in'}</button>
+      <div style="text-align:center;margin-top:14px;font-size:12px" class="mut">${st.org ? esc(st.org) + ' · ' : ''}node ${esc(st.node || '')} · v${esc(st.version || '')}</div></form></div>`;
+    $('#lf').onsubmit = guard(async e => {
+      e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
+      if (st.needs_setup) await api('POST', '/setup', f, { quiet: true });
+      await api('POST', '/auth/login', { name: f.name, password: f.password }, { quiet: true });
+      S.me = await api('GET', '/me'); render();
+    });
+    return;
+  }
+  if (S.me.user.must_change) {
+    app.innerHTML = `<div class="login"><form class="card" id="pf"><h2>Choose a new password</h2><label>Current password</label><input name="old" type="password" style="width:100%"><label>New password</label><input name="new" type="password" style="width:100%"><button class="btn pri" style="width:100%;margin-top:16px">Change password</button></form></div>`;
+    $('#pf').onsubmit = guard(async e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); await POST('/me/password', f); await POST('/auth/logout'); S.me = null; toast('Password changed, please sign in again'); render() }); return;
+  }
+  const open = S.sum ? (S.sum.alert_levels.CRITICAL || 0) + (S.sum.alert_levels.WARNING || 0) : 0;
+  app.innerHTML = `<div class="shell"><aside class="side"><div class="brand">${logo}<span>HexArch</span></div><nav class="nav">` +
+    PAGES.map(([id, n, i]) => `<a data-p="${id}" class="${S.page === id ? 'on' : ''}">${ic(i)}<span>${n}</span>${id === 'alerts' && open ? `<span class="badge">${open}</span>` : ''}</a>`).join('') +
+    `</nav><div class="foot"><div class="row"><button class="btn sm ghost" id="th" title="Switch theme">${ic('theme', 14)}Theme</button><button class="btn sm ghost" id="lo">${ic('logout', 14)}Sign out</button></div><div style="margin-top:8px">${esc(S.me.user.name)} (${esc(S.me.user.role)})<br>node ${esc(S.me.node)} · v${esc(S.me.version)}<br><a href="/api/docs" target="_blank">API docs</a></div><div style="margin-top:8px">Made with ${ic('heart', 12)} by Hexmon Technology</div></div></aside><main class="main" id="main"></main></div>`;
+  document.querySelectorAll('.nav a').forEach(a => a.onclick = () => { S.page = a.dataset.p; location.hash = S.page; render() });
+  $('#th').onclick = () => theme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+  $('#lo').onclick = guard(async () => { await POST('/auth/logout'); S.me = null; render() });
+  await draw();
+}
+async function draw() {
+  const m = $('#main'); const p = PAGES.find(x => x[0] === S.page);
+  m.innerHTML = `<div class="top"><h1>${p[1]}</h1><span id="hl"></span></div><div id="pg"><div class="mut">Loading…</div></div>`;
+  try { S.sum = norm(await GET('/summary')); $('#hl').innerHTML = `<span class="pill ${S.sum.health}"><i class="dot"></i>${S.sum.health === 'OK' ? 'All healthy' : S.sum.health}</span> ${S.sum.ha.mode !== 'active' ? `<span class="pill WARNING">${esc(S.sum.ha.mode)}</span>` : ''}` } catch (e) { }
+  try { await PAGE[S.page]($('#pg')) } catch (e) { $('#pg').innerHTML = `<div class="banner CRITICAL">${esc(e.message)}</div>` }
+  if (['dashboard', 'enclosure', 'jobs', 'alerts'].includes(S.page)) S.timer = setInterval(async () => { const pg = $('#pg'); if (pg && !document.querySelector('.modal')) { try { S.sum = norm(await GET('/summary')); await PAGE[S.page](pg) } catch (e) { } } }, 5000);
+}
+
+/* ---------- pages ---------- */
+const PAGE = {};
+function norm(x) { ['disks', 'sets', 'capacity', 'alerts', 'jobs', 'per_day', 'types'].forEach(k => { if (!Array.isArray(x[k])) x[k] = [] }); x.alert_levels = x.alert_levels || {}; x.disk_states = x.disk_states || {}; x.sets.forEach(s => { if (!Array.isArray(s.members)) s.members = [] }); return x }
+function bayMap(disks, cols, bays, click = true) {
+  const byBay = {}; disks.forEach(d => { if (d.bay) byBay[d.bay] = d });
+  let h = `<div class="bays" style="grid-template-columns:repeat(${cols},1fr)">`;
+  for (let i = 1; i <= bays; i++) { const d = byBay[i]; h += d ? `<div class="bay ${d.state} ${d.role === 'spare' ? 'spare' : ''} ${d.locate_until * 1000 > Date.now() ? 'loc' : ''}" data-d="${esc(d.disk_id)}" title="${esc(d.disk_id)} · ${esc(d.state)} · ${esc(d.set_id || (d.role === 'spare' ? 'spare' : 'free'))}"><b>${i}</b><span>${esc((d.set_id || (d.role === 'spare' ? 'SP' : '--')).slice(-4))}</span></div>` : `<div class="bay"><b>${i}</b></div>` }
+  return h + '</div>';
+}
+PAGE.dashboard = async el => {
+  const s = S.sum, c = s.capacity.reduce((a, r) => (a.u += r.used_bytes, a.f += r.free_bytes, a.r += r.raw_bytes, a.us += r.usable_bytes, a), { u: 0, f: 0, r: 0, us: 0 });
+  const jobs = s.jobs.filter(j => j.state === 'running' || j.state === 'queued');
+  el.innerHTML = `${s.health !== 'OK' ? `<div class="banner ${s.health}">${s.health === 'CRITICAL' ? 'Action needed now: ' : 'Attention: '}${esc((s.alerts.find(a => a.state === 'open') || {}).message || 'A redundancy set is not fully healthy.')}</div>` : ''}
+  <div class="grid g4">
+   <div class="card"><h3>Files</h3><div class="kpi">${(s.files).toLocaleString()}<small>${fmtB(s.bytes)}</small></div><div class="mut">${s.trash} in trash</div></div>
+   <div class="card"><h3>Usable capacity</h3><div class="kpi">${fmtB(c.us)}</div><div class="bar ${c.us && c.u / c.us > .9 ? 'crit' : c.us && c.u / c.us > .8 ? 'warn' : ''}" style="margin-top:8px"><i style="width:${c.us ? Math.min(100, c.u / c.us * 100) : 0}%"></i></div><div class="mut">${fmtB(c.f)} free</div></div>
+   <div class="card"><h3>Disks</h3><div class="kpi">${s.disks.length}<small>${Object.entries(s.disk_states).map(([k, v]) => v + ' ' + k.toLowerCase()).join(' · ')}</small></div><div class="mut">${s.disks.filter(d => d.role === 'spare').length} hot spare(s)</div></div>
+   <div class="card"><h3>Open alerts</h3><div class="kpi" style="color:${s.alert_levels.CRITICAL ? 'var(--crit)' : s.alert_levels.WARNING ? 'var(--warn)' : 'var(--ok)'}">${(s.alert_levels.CRITICAL || 0) + (s.alert_levels.WARNING || 0) + (s.alert_levels.INFO || 0)}</div><div class="mut">${s.alert_levels.CRITICAL || 0} critical · ${s.alert_levels.WARNING || 0} warning</div></div>
+  </div>
+  <div class="grid g2" style="margin-top:16px">
+   <div class="card"><h3>Capacity by profile</h3><div class="row">${donut([{ n: 'Used', v: c.u, c: 'var(--pri)' }, { n: 'Free', v: c.f, c: 'color-mix(in srgb,var(--mut) 30%,transparent)' }], 150, c.us ? Math.round(c.u / c.us * 100) + '%' : '0%')}<div class="grow">${s.capacity.map(r => `<div style="margin:6px 0"><b>${esc(r.name || r.profile)}</b> <span class="mut">${r.sets} set(s)</span><div class="bar"><i style="width:${r.usable_bytes ? r.used_bytes / r.usable_bytes * 100 : 0}%"></i></div><span class="mut">${fmtB(r.used_bytes)} of ${fmtB(r.usable_bytes)}</span></div>`).join('') || '<span class="mut">No sets yet.</span>'}</div></div></div>
+   <div class="card"><h3>Uploads, last 30 days</h3>${bars(s.per_day)}</div>
+   <div class="card"><h3>By document type</h3>${s.types.length ? donut(s.types.map((t, i) => ({ n: t.doctype || 'other', v: t.bytes, c: `color-mix(in srgb,var(--pri) ${Math.max(22, 100 - i * 16)}%,var(--mut))` })), 150, s.types.length + ' types') : '<span class="mut">Nothing stored yet.</span>'}<div class="row" style="margin-top:8px">${s.types.map((t, i) => `<span class="pill" style="border-left:3px solid color-mix(in srgb,var(--pri) ${Math.max(22, 100 - i * 16)}%,var(--mut))">${esc(t.doctype || 'other')} ${t.files}</span>`).join('')}</div></div>
+   <div class="card"><h3>Jobs</h3>${jobs.length ? jobs.map(j => `<div style="margin:8px 0"><b>${esc(j.kind)}</b> ${esc(j.set_id)} <span class="mut">${esc(j.message)}</span><div class="bar"><i style="width:${j.total_bytes ? j.bytes_done / j.total_bytes * 100 : (j.total_files ? j.files_done / j.total_files * 100 : 0)}%"></i></div></div>`).join('') : '<span class="mut">No rebuild or scrub running.</span>'}</div>
+   <div class="card" style="grid-column:1/-1"><h3>Bay map</h3>${bayMap(s.disks, 14, 84)}<div class="row mut" style="margin-top:10px;font-size:12px"><span class="pill ONLINE"><i class="dot"></i>online</span><span class="pill WARNING"><i class="dot"></i>suspect</span><span class="pill CRITICAL"><i class="dot"></i>failed or missing</span><span class="pill" style="border-color:#6a8cff">spare</span></div></div>
+   <div class="card" style="grid-column:1/-1"><h3>Latest alerts</h3>${alertTable(s.alerts, false)}</div>
+  </div>`;
+  el.querySelectorAll('.bay[data-d]').forEach(b => b.onclick = () => diskDialog(b.dataset.d));
+};
+function alertTable(list, act) {
+  if (!list.length) return '<div class="empty">No alerts here. Alerts appear when a disk, set, job or the catalog needs attention.</div>';
+  return `<table><tr><th>Level</th><th>When</th><th>Message</th><th>What to do</th><th></th></tr>${list.map(a => `<tr><td><span class="pill ${a.level}">${a.level}</span></td><td class="mut">${ago(a.ts)}</td><td>${esc(a.message)}</td><td class="mut">${esc(a.what_to_do)}</td><td>${act && a.state === 'open' ? `<button class="btn sm" data-ack="${a.id}">Acknowledge</button>` : `<span class="mut">${esc(a.state)}</span>`}</td></tr>`).join('')}</table>`;
+}
+PAGE.enclosure = async el => {
+  const disks = S.sum.disks; el.innerHTML = `<div class="card">${bayMap(disks, 14, 84)}</div><div class="card" style="margin-top:16px"><h3>Disks</h3>${diskTable(disks)}</div>`;
+  el.querySelectorAll('.bay[data-d]').forEach(b => b.onclick = () => diskDialog(b.dataset.d)); wireDisks(el);
+};
+function diskTable(disks) {
+  return `<table><tr><th>Disk</th><th>Bay</th><th>State</th><th>Set</th><th>Serial</th><th>Size</th><th>Temp</th><th>SMART</th><th></th></tr>${disks.map(d => `<tr><td class="mono">${esc(d.disk_id)}</td><td>${d.bay || '-'}</td><td><span class="pill ${d.state}"><i class="dot"></i>${d.state}</span></td><td>${esc(d.set_id || (d.role === 'spare' ? 'spare' : 'free'))}</td><td class="mono">${esc(d.serial)}</td><td>${fmtB(d.size_bytes)}</td><td>${d.temp_c ? d.temp_c + ' °C' : '-'}</td><td>${esc(d.smart_status || '-')}</td><td><button class="btn sm" data-disk="${esc(d.disk_id)}">Manage</button></td></tr>`).join('')}</table>`;
+}
+function wireDisks(el) { el.querySelectorAll('[data-disk]').forEach(b => b.onclick = () => diskDialog(b.dataset.disk)) }
+function diskDialog(id) {
+  const d = S.sum.disks.find(x => x.disk_id === id); if (!d) return;
+  modal(`<h2 style="margin-top:0">${esc(d.disk_id)}</h2><div class="row"><img src="/api/v1/disks/${encodeURIComponent(id)}/label.png" width="120" height="120" alt="QR label" style="border-radius:10px;background:#fff;padding:6px"><div class="grow mut">Serial <b class="mono">${esc(d.serial || '-')}</b><br>Model ${esc(d.model || '-')}<br>Size ${fmtB(d.size_bytes)}, free ${fmtB(d.free_bytes)}<br>Bay ${d.bay || '-'} · state <b>${d.state}</b> · set ${esc(d.set_id || '-')}<br>Path <span class="mono">${esc(d.mount_path)}</span></div></div>
+   <div class="row" style="margin-top:14px"><button class="btn pri" id="lc">Locate (blink LED)</button><button class="btn" id="sp">${d.role === 'spare' ? 'Unmark spare' : 'Make hot spare'}</button><button class="btn" id="by">Set bay</button><button class="btn" id="pr">Print label</button></div>`, m => {
+    $('#pr', m).onclick = () => window.open('/api/v1/disks/' + encodeURIComponent(id) + '/label.png');
+    $('#lc', m).onclick = guard(async () => { const r = await POST('/disks/' + id + '/locate?seconds=60'); toast(r.result) });
+    $('#sp', m).onclick = guard(async () => { await POST('/disks/' + id + '/spare', { spare: d.role !== 'spare' }); m.remove(); draw() });
+    $('#by', m).onclick = guard(async () => { const b = prompt('Bay number (1-84):', d.bay || ''); if (b == null) return; await POST('/disks/' + id + '/bay', { enclosure: d.enclosure || 'E1', bay: +b }); m.remove(); draw() });
+  });
+}
+PAGE.sets = async el => {
+  const sets = S.sum.sets, free = S.sum.disks.filter(d => !d.set_id && d.role !== 'spare' && d.state === 'ONLINE');
+  el.innerHTML = `<div class="row" style="margin-bottom:14px"><button class="btn pri" id="ns">+ New set</button><span class="mut">${free.length} free disk(s) available</span></div>` + (sets.map(s => `<div class="card" style="margin-bottom:14px"><div class="row"><h3 style="margin:0" class="grow">${esc(s.set_id)} <span class="mut">${esc(s.label || '')}</span></h3><span class="pill">${esc(s.profile_name || s.profile)}</span><span class="pill ${s.level}"><i class="dot"></i>${s.state}</span></div>
+   <div class="row" style="margin:10px 0">${s.members.map(m => `<span class="pill ${m.state}" style="cursor:pointer" data-disk="${esc(m.disk_id)}"><i class="dot"></i>${esc(m.disk_id)} · bay ${m.bay || '-'}</span>`).join('')}</div>
+   <div class="bar"><i style="width:${s.size_bytes ? (s.size_bytes - s.free_bytes) / s.size_bytes * 100 : 0}%"></i></div><div class="mut" style="margin:6px 0">${s.files.toLocaleString()} files · ${fmtB(s.bytes)} used · ${fmtB(s.free_bytes)} free · last scrub ${ago(s.last_scrub)}${s.pending_copies ? ` · <b style="color:var(--warn)">${s.pending_copies} copies pending</b>` : ''}</div>
+   <div class="row"><button class="btn sm" data-scrub="${esc(s.set_id)}">Scrub now</button><button class="btn sm" data-svc="${esc(s.set_id)}" data-on="${!s.service_mode}">${s.service_mode ? 'Leave service mode' : 'Service mode'}</button><button class="btn sm" data-conv="${esc(s.set_id)}">Convert profile</button>${s.members.filter(m => m.state !== 'ONLINE').map(m => `<button class="btn sm bad" data-rep="${esc(s.set_id)}" data-failed="${esc(m.disk_id)}">Replace ${esc(m.disk_id)}</button>`).join('')}</div></div>`).join('') || '<div class="card mut">No sets yet. Create one from free disks.</div>');
+  wireDisks(el);
+  $('#ns').onclick = () => modal(`<h2 style="margin-top:0">New redundancy set</h2><label>Profile</label><select id="pf"><option value="P1">P1 · 1:1 mirror (2 copies)</option><option value="P2">P2 · 1:2 (3 copies)</option></select><label>Disks (${free.length} free)</label><div id="dl" style="max-height:220px;overflow:auto">${free.map(d => `<label style="display:flex;gap:8px;margin:2px 0;color:var(--tx)"><input type="checkbox" value="${esc(d.disk_id)}"> ${esc(d.disk_id)} · bay ${d.bay || '-'} · ${fmtB(d.size_bytes)}</label>`).join('')}</div><label>Label</label><input id="lb" style="width:100%"><div class="row" style="margin-top:14px"><button class="btn pri" id="go">Create</button></div>`, m => {
+    $('#go', m).onclick = guard(async () => { await POST('/sets', { profile: $('#pf', m).value, disks: [...m.querySelectorAll('#dl input:checked')].map(i => i.value), label: $('#lb', m).value }); m.remove(); toast('Set created'); draw() })
+  });
+  el.querySelectorAll('[data-scrub]').forEach(b => b.onclick = guard(async () => { await POST('/sets/' + b.dataset.scrub + '/scrub'); toast('Scrub queued') }));
+  el.querySelectorAll('[data-svc]').forEach(b => b.onclick = guard(async () => { await POST('/sets/' + b.dataset.svc + '/service', { on: b.dataset.on === 'true' }); draw() }));
+  el.querySelectorAll('[data-rep]').forEach(b => b.onclick = guard(async () => { const n = prompt('New disk ID to rebuild onto (free or spare):\n' + S.sum.disks.filter(d => !d.set_id && d.state === 'ONLINE').map(d => d.disk_id).join(', ')); if (!n) return; await POST('/sets/' + b.dataset.rep + '/replace', { failed: b.dataset.failed, new: n }); toast('Rebuild started'); draw() }));
+  el.querySelectorAll('[data-conv]').forEach(b => b.onclick = guard(async () => { const n = prompt('Disk ID to add for P1 to P2 conversion:'); if (!n) return; await POST('/sets/' + b.dataset.conv + '/convert', { profile: 'P2', disk: n }); toast('Conversion started'); draw() }));
+};
+PAGE.files = async el => {
+  let path = S.path || '';
+  async function load() {
+    const items = (await GET('/browse', { path })) || []; const parts = path.split('/').filter(Boolean);
+    el.innerHTML = `<div class="card"><div class="row" style="margin-bottom:12px"><a data-nav="">Archive</a>${parts.map((p, i) => `<span class="mut">/</span><a data-nav="${esc(parts.slice(0, i + 1).join('/'))}">${esc(p)}</a>`).join('')}<span class="grow"></span>${parts.length ? '<button class="btn sm" id="nf">+ Folder</button>' : ''}</div>
+    ${parts.length ? `<div class="drop" id="dz">Drop files here to upload into <b>${esc(path)}</b> or <label style="display:inline;color:var(--pri);cursor:pointer">choose files<input type="file" id="fi" multiple hidden></label><div id="up"></div></div>` : '<div class="mut" style="margin-bottom:8px">Open a project, or type a name below to start a new one.</div><div class="row"><input id="np" placeholder="New project name"><button class="btn" id="mp">Create project</button></div>'}
+    <table style="margin-top:12px"><tr><th>Name</th><th>Size</th><th>Uploaded</th><th>Tags</th><th></th></tr>${items.map(i => i.dir ? `<tr><td><a data-nav="${esc((path ? path + '/' : '') + i.name)}">${ic('folder', 15)}${esc(i.name)}</a></td><td class="mut">${i.bytes ? fmtB(i.bytes) : ''}</td><td class="mut">${i.files ? i.files + ' files' : ''}</td><td></td><td></td></tr>` : `<tr><td class="fname">${ic('file', 15)}<a data-fd="${esc(i.file.id)}">${esc(i.name)}</a>${i.file.encrypted ? ' ' + ic('lock', 13) : ''}${i.file.duplicate_of ? ' <span class="pill WARNING">duplicate</span>' : ''}</td><td>${fmtB(i.file.size)}</td><td class="mut">${ago(i.file.upload_ts)}</td><td class="tags">${(i.file.tags || []).map(t => `<span>${esc(t)}</span>`).join('')}</td><td><a class="btn sm" href="/api/v1/files/${i.file.id}/download">Download</a></td></tr>`).join('') || '<tr><td colspan="5" class="empty">This folder is empty. Drop files above or send them by SFTP or FTPS.</td></tr>'}</table></div>`;
+    el.querySelectorAll('[data-nav]').forEach(a => a.onclick = () => { path = S.path = a.dataset.nav; load() });
+    el.querySelectorAll('[data-fd]').forEach(a => a.onclick = () => fileDialog(a.dataset.fd, load));
+    const mp = $('#mp', el); if (mp) mp.onclick = guard(async () => { const n = $('#np', el).value.trim(); if (n) { await POST('/folders', { path: n }); path = S.path = n; load() } });
+    const nf = $('#nf', el); if (nf) nf.onclick = guard(async () => { const n = prompt('Folder name:'); if (n) { await POST('/folders', { path: path + '/' + n }); load() } });
+    const dz = $('#dz', el); if (dz) {
+      const up = async files => { const out = $('#up', el); const project = parts[0], folder = parts.slice(1).join('/'); for (const f of files) { const row = document.createElement('div'); row.textContent = f.name + ' …'; out.append(row); try { const q = new URLSearchParams({ project, name: f.name, folder }); const r = await fetch('/api/v1/files?' + q, { method: 'POST', headers: { 'X-HexArch': '1' }, body: f }); const j = await r.json(); if (!r.ok) throw new Error(j.error); row.textContent = 'Uploaded ' + f.name + ' (' + fmtB(f.size) + ')' } catch (e) { row.textContent = 'Failed: ' + f.name + ': ' + e.message; row.style.color = 'var(--crit)' } } setTimeout(load, 800) };
+      dz.ondragover = e => { e.preventDefault(); dz.classList.add('hot') }; dz.ondragleave = () => dz.classList.remove('hot'); dz.ondrop = e => { e.preventDefault(); dz.classList.remove('hot'); up([...e.dataTransfer.files]) }; $('#fi', el).onchange = e => up([...e.target.files]);
+    }
+  }
+  await load();
+};
+function fileDialog(id, after) {
+  Promise.all([GET('/files/' + id), GET('/files/' + id + '/versions')]).then(([f, v]) => modal(`<h2 style="margin-top:0">${esc(f.name)}</h2>
+  ${/^(png|jpe?g|gif|webp|bmp)$/i.test(f.ext || '') ? `<img src="/api/v1/files/${id}/thumbnail" style="max-width:100%;border-radius:10px;margin-bottom:8px">` : ''}
+  <div class="mut">Project ${esc(f.project)} · ${esc(f.doctype)} · ${fmtB(f.size)} · version ${f.version}${f.encrypted ? ' · encrypted' : ''}<br>SHA-256 <span class="mono">${esc((f.sha256 || '').slice(0, 24))}…</span><br>Stored on ${(f.copies || []).map(c => esc(c.disk_id || c)).join(', ') || '-'}<br>Uploaded ${fmtT(f.upload_ts)} by ${esc(f.uploaded_by)}</div>
+  <label>Tags (comma separated)</label><input id="tg" style="width:100%" value="${esc((f.tags || []).join(', '))}"><label>Description</label><input id="ds" style="width:100%" value="${esc(f.description || '')}">
+  ${v.length > 1 ? `<label>Versions</label>${v.map(x => `<div class="row mut">v${x.version} ${fmtT(x.upload_ts)} ${fmtB(x.size)} ${x.is_current ? '<b>current</b>' : `<button class="btn sm" data-rv="${x.id}">Restore this version</button>`}</div>`).join('')}` : ''}
+  <div class="row" style="margin-top:14px"><button class="btn pri" id="sv">Save</button><a class="btn" href="/api/v1/files/${id}/download">Download</a><button class="btn bad" id="dl">Move to trash</button></div>`, m => {
+    $('#sv', m).onclick = guard(async () => { await PUT('/files/' + id + '/tags', { tags: $('#tg', m).value.split(',').map(s => s.trim()).filter(Boolean) }); await PUT('/files/' + id + '/meta', { description: $('#ds', m).value }); m.remove(); toast('Saved'); after() });
+    $('#dl', m).onclick = guard(async () => { if (confirm('Move to trash?')) { await DEL('/files/' + id); m.remove(); after() } });
+    m.querySelectorAll('[data-rv]').forEach(b => b.onclick = guard(async () => { await POST('/files/' + b.dataset.rv + '/restore-version'); m.remove(); toast('Version restored as new version'); after() }));
+  })).catch(e => toast(e.message, 'err'));
+}
+PAGE.search = async el => {
+  el.innerHTML = `<div class="card"><form class="row" id="sf"><input name="q" class="grow" placeholder="Search names, tags, descriptions…" value="${esc(S.q || '')}"><select name="doctype"><option value="">Any type</option>${['image', 'video', 'audio', 'document', 'spreadsheet', 'archive', 'cad', 'log', 'other'].map(t => `<option>${t}</option>`).join('')}</select><input name="tag" placeholder="tag" size="10"><input name="from" type="date"><input name="to" type="date"><label style="margin:0;display:flex;gap:4px"><input type="checkbox" name="dup" value="1">duplicates</label><label style="margin:0;display:flex;gap:4px"><input type="checkbox" name="trash" value="1">trash</label><button class="btn pri">Search</button></form></div><div id="res" style="margin-top:16px"></div>`;
+  const run = guard(async () => {
+    const f = Object.fromEntries([...new FormData($('#sf', el)).entries()]); S.q = f.q; const r = await GET('/search', f);
+    $('#res', el).innerHTML = `<div class="card"><h3>${r.total} result(s)${r.fuzzy_used ? ' · fuzzy match used' : ''}</h3><table><tr><th>Name</th><th>Project</th><th>Type</th><th>Size</th><th>Uploaded</th><th></th></tr>${r.files.map(x => `<tr><td><a data-fd="${x.id}">${esc(x.name)}</a></td><td>${esc(x.project)}</td><td>${esc(x.doctype)}</td><td>${fmtB(x.size)}</td><td class="mut">${ago(x.upload_ts)}</td><td>${x.deleted ? `<button class="btn sm" data-rs="${x.id}">Restore</button>` : `<a class="btn sm" href="/api/v1/files/${x.id}/download">Download</a>`}</td></tr>`).join('')}</table></div>`;
+    el.querySelectorAll('[data-fd]').forEach(a => a.onclick = () => fileDialog(a.dataset.fd, run)); el.querySelectorAll('[data-rs]').forEach(b => b.onclick = guard(async () => { await POST('/files/' + b.dataset.rs + '/restore'); run() }));
+  });
+  $('#sf', el).onsubmit = e => { e.preventDefault(); run() }; if (S.q) run();
+};
+PAGE.alerts = async el => {
+  const st = S.alertState || 'open'; const list = (await GET('/alerts', { state: st })) || [];
+  el.innerHTML = `<div class="tabs">${['open', 'acked', 'closed', 'all'].map(t => `<a class="${t === st ? 'on' : ''}" data-t="${t}">${t}</a>`).join('')}</div><div class="card">${alertTable(list, true)}</div>`;
+  el.querySelectorAll('[data-t]').forEach(a => a.onclick = () => { S.alertState = a.dataset.t; draw() });
+  el.querySelectorAll('[data-ack]').forEach(b => b.onclick = guard(async () => { const n = prompt('Note (optional):') ?? ''; await POST('/alerts/' + b.dataset.ack + '/ack', { note: n }); draw() }));
+};
+PAGE.jobs = async el => {
+  const jobs = (await GET('/jobs')) || []; el.innerHTML = `<div class="row" style="margin-bottom:12px"><button class="btn" id="ur">Toggle urgent rebuild speed</button></div><div class="card"><table><tr><th>#</th><th>Kind</th><th>Set</th><th>State</th><th>Progress</th><th>Message</th><th></th></tr>${jobs.map(j => `<tr><td>${j.id}</td><td>${esc(j.kind)}</td><td>${esc(j.set_id)}</td><td><span class="pill">${esc(j.state)}</span></td><td style="min-width:140px"><div class="bar"><i style="width:${j.total_bytes ? j.bytes_done / j.total_bytes * 100 : j.state === 'done' ? 100 : 0}%"></i></div><span class="mut">${j.files_done}/${j.total_files} files${j.errors ? ' · ' + j.errors + ' errors' : ''}</span></td><td class="mut">${esc(j.message)}</td><td>${j.state === 'running' || j.state === 'queued' ? `<button class="btn sm" data-c="${j.id}">Cancel</button>` : ''}</td></tr>`).join('')}</table></div>`;
+  el.querySelectorAll('[data-c]').forEach(b => b.onclick = guard(async () => { await POST('/jobs/' + b.dataset.c + '/cancel'); draw() }));
+  $('#ur', el).onclick = guard(async () => { S.urgent = !S.urgent; await POST('/urgent', { on: S.urgent }); toast('Urgent mode ' + (S.urgent ? 'on' : 'off')) });
+};
+PAGE.policies = async el => {
+  let [pol, tpl] = await Promise.all([GET('/policies'), GET('/templates')]); pol = pol || []; tpl = tpl || [];
+  el.innerHTML = `<div class="card"><div class="row"><h3 class="grow" style="margin:0">Policies</h3><button class="btn pri sm" id="np">+ Policy</button></div><div class="mut" style="margin:6px 0">The first matching policy (lowest priority number) decides redundancy profile and encryption.</div><table><tr><th>Prio</th><th>Name</th><th>Match</th><th>Profile</th><th>Encrypt</th><th>Template</th><th></th></tr>${pol.map(p => `<tr><td>${p.priority}</td><td>${esc(p.name)}</td><td class="mut">${['project', 'doctype', 'ext', 'tag', 'endpoint'].filter(k => p[k]).map(k => k + '=' + esc(p[k])).join(' ') || 'everything'}</td><td>${esc(p.profile)}</td><td>${p.encrypt ? ic('lock', 14) : ''}</td><td>${esc(p.template)}</td><td><button class="btn sm" data-d="${p.id}">Delete</button></td></tr>`).join('')}</table></div><div class="card" style="margin-top:16px"><h3>Folder templates</h3>${tpl.map(t => `<div><b>${esc(t.name)}</b> <span class="mono mut">${esc(t.pattern)}</span></div>`).join('')}</div>`;
+  $('#np', el).onclick = () => modal(`<h2 style="margin-top:0">New policy</h2>${['name', 'project', 'doctype', 'ext', 'tag', 'endpoint'].map(k => `<label>${k}</label><input id="f_${k}" style="width:100%">`).join('')}<label>Priority</label><input id="f_priority" type="number" value="100"><label>Profile</label><select id="f_profile"><option>P1</option><option>P2</option></select><label>Template</label><select id="f_template">${tpl.map(t => `<option>${esc(t.name)}</option>`).join('')}</select><label><input type="checkbox" id="f_encrypt"> Encrypt (AES-256-GCM)</label><div class="row" style="margin-top:14px"><button class="btn pri" id="go">Save</button></div>`, m => $('#go', m).onclick = guard(async () => { const b = { enabled: true, priority: +$('#f_priority', m).value, profile: $('#f_profile', m).value, template: $('#f_template', m).value, encrypt: $('#f_encrypt', m).checked }; ['name', 'project', 'doctype', 'ext', 'tag', 'endpoint'].forEach(k => b[k] = $('#f_' + k, m).value); await POST('/policies', b); m.remove(); draw() }));
+  el.querySelectorAll('[data-d]').forEach(b => b.onclick = guard(async () => { await DEL('/policies/' + b.dataset.d); draw() }));
+};
+PAGE.ingest = async el => {
+  const g = await GET('/ingest');
+  el.innerHTML = `<div class="card"><h3>Endpoints</h3><table><tr><th>Name</th><th>Port</th><th>Project</th><th>Enabled</th></tr>${(g.endpoints || []).map(e => `<tr><td>${esc(e.name)}</td><td>${e.port}</td><td>${esc(e.project)}</td><td>${e.enabled ? ic('check', 14) : '-'}</td></tr>`).join('')}</table><div class="mut" style="margin-top:8px">Hot folder and SFTP endpoints are set in /etc/hexarch/config.json. Web and API uploads need no endpoint.</div></div>
+  <div class="card" style="margin-top:16px"><div class="row"><h3 class="grow" style="margin:0">Credentials</h3><button class="btn pri sm" id="nc">+ Credential</button></div><table><tr><th>Endpoint</th><th>User</th><th>Project</th><th></th></tr>${(g.credentials || []).map(c => `<tr><td>${esc(c.endpoint)}</td><td>${esc(c.username)}</td><td>${esc(c.project)}</td><td><button class="btn sm" data-e="${esc(c.endpoint)}" data-u="${esc(c.username)}">Delete</button></td></tr>`).join('')}</table></div>`;
+  $('#nc', el).onclick = () => modal(`<h2 style="margin-top:0">New ingest credential</h2><label>Endpoint</label><select id="e">${(g.endpoints || []).map(e => `<option>${esc(e.name)}</option>`).join('')}</select><label>User name</label><input id="u" style="width:100%"><label>Password (8+)</label><input id="p" type="password" style="width:100%"><label>Project</label><input id="pr" style="width:100%"><div class="row" style="margin-top:14px"><button class="btn pri" id="go">Save</button></div>`, m => $('#go', m).onclick = guard(async () => { await POST('/ingest/credentials', { endpoint: $('#e', m).value, username: $('#u', m).value, password: $('#p', m).value, project: $('#pr', m).value }); m.remove(); draw() }));
+  el.querySelectorAll('[data-e]').forEach(b => b.onclick = guard(async () => { await DEL('/ingest/credentials?endpoint=' + encodeURIComponent(b.dataset.e) + '&username=' + encodeURIComponent(b.dataset.u)); draw() }));
+};
+const PERM_LABEL = {};
+async function userMgr(box) {
+  const [us, roles] = await Promise.all([GET('/users').then(x => x || []), GET('/roles').then(x => x || [])]);
+  const opts = sel => roles.map(r => `<option ${r.name === sel ? 'selected' : ''}>${esc(r.name)}</option>`).join('');
+  const st = u => u.disabled ? '<span class="pill CRITICAL">disabled</span>' : u.locked_until * 1000 > Date.now() ? '<span class="pill WARNING">locked</span>' : '<span class="pill OK">active</span>';
+  box.innerHTML = `<div class="row" style="margin-bottom:12px"><h3 style="margin:0;flex:1">Users <span class="mut">${us.length}</span></h3><button class="btn pri" id="nu">+ New user</button></div>
+  <div class="card"><table><tr><th>User</th><th>Role</th><th>E-mail</th><th>Last sign-in</th><th>Status</th><th></th></tr>${us.map(u => `<tr><td><b>${esc(u.name)}</b><div class="mut">${esc(u.full_name)}</div></td><td><span class="pill INFO">${esc(u.role)}</span></td><td class="mut">${esc(u.email || '-')}</td><td class="mut">${ago(u.last_login)}</td><td>${st(u)}${u.must_change ? ' <span class="mut">must change password</span>' : ''}</td><td class="row" style="flex-wrap:wrap"><button class="btn sm" data-e="${u.id}">Edit</button><button class="btn sm" data-g="${u.id}">Projects</button><button class="btn sm" data-h="${u.id}" data-n="${esc(u.name)}">Sessions</button></td></tr>`).join('')}</table></div>`;
+  const byId = id => us.find(u => String(u.id) === String(id));
+  $('#nu', box).onclick = () => modal(`<h2 style="margin-top:0">New user</h2><label>User name</label><input id="n" style="width:100%"><label>Full name</label><input id="fn" style="width:100%"><label>E-mail</label><input id="em" style="width:100%"><label>Role</label><select id="r">${opts('standard')}</select><label>Temporary password</label><input id="p" type="password" style="width:100%"><div class="mut" style="margin-top:6px">The user must choose a new password at first sign-in.</div><div class="row" style="margin-top:14px"><button class="btn pri" id="go">Create user</button></div>`, m => $('#go', m).onclick = guard(async () => { await POST('/users', { name: $('#n', m).value, full_name: $('#fn', m).value, email: $('#em', m).value, role: $('#r', m).value, password: $('#p', m).value }); m.remove(); toast('User created'); draw() }));
+  box.querySelectorAll('[data-e]').forEach(b => b.onclick = () => { const u = byId(b.dataset.e); modal(`<h2 style="margin-top:0">Edit ${esc(u.name)}</h2><label>Full name</label><input id="fn" value="${esc(u.full_name)}" style="width:100%"><label>E-mail</label><input id="em" value="${esc(u.email)}" style="width:100%"><label>Role</label><select id="r">${opts(u.role)}</select><div class="row" style="margin-top:14px;flex-wrap:wrap"><button class="btn pri" id="go">Save</button><button class="btn" id="dis">${u.disabled ? 'Enable account' : 'Disable account'}</button><button class="btn" id="pw">Reset password</button><button class="btn" id="un">Unlock</button><button class="btn" id="fl">Force sign-out</button><button class="btn bad" id="del">Delete user</button></div>`, m => {
+    $('#go', m).onclick = guard(async () => { await PUT('/users/' + u.id, { full_name: $('#fn', m).value, email: $('#em', m).value, role: $('#r', m).value }); m.remove(); toast('Saved'); draw() });
+    $('#dis', m).onclick = guard(async () => { await PUT('/users/' + u.id, { disabled: !u.disabled }); m.remove(); draw() });
+    $('#pw', m).onclick = guard(async () => { const p = prompt('New temporary password:'); if (p) { await POST('/users/' + u.id + '/password', { password: p }); toast('Password reset, user must change it at next sign-in') } });
+    $('#un', m).onclick = guard(async () => { await POST('/users/' + u.id + '/unlock'); toast('Unlocked'); m.remove(); draw() });
+    $('#fl', m).onclick = guard(async () => { await DEL('/users/' + u.id + '/sessions'); toast('All sessions ended') });
+    $('#del', m).onclick = guard(async () => { if (confirm('Delete user ' + u.name + '? Their files stay in the archive.')) { await DEL('/users/' + u.id); m.remove(); draw() } });
+  }) });
+  box.querySelectorAll('[data-g]').forEach(b => b.onclick = guard(async () => { const gs = (await GET('/users/' + b.dataset.g + '/grants')) || []; modal(`<h2 style="margin-top:0">Project access</h2>${gs.map(g => `<div class="row"><b>${esc(g.project)}</b> <span class="pill INFO">${esc(g.level)}</span></div>`).join('') || '<div class="mut">No grants. A user without a grant only sees the project named like their user name.</div>'}<label>Project</label><input id="pj" style="width:100%"><label>Level</label><select id="lv"><option>read</option><option>write</option><option>none</option></select><div class="row" style="margin-top:14px"><button class="btn pri" id="go">Set</button></div>`, m => $('#go', m).onclick = guard(async () => { await PUT('/users/' + b.dataset.g + '/grants', { project: $('#pj', m).value, level: $('#lv', m).value }); m.remove(); toast('Saved') })) }));
+  box.querySelectorAll('[data-h]').forEach(b => b.onclick = guard(async () => { const [ss, lg] = await Promise.all([GET('/users/' + b.dataset.h + '/sessions'), GET('/users/' + b.dataset.h + '/logins')]); modal(`<h2 style="margin-top:0">${esc(b.dataset.n)}: sign-ins</h2><h4>Active sessions</h4>${(ss || []).map(s => `<div class="row"><span class="mono">${esc(s.ip)}</span><span class="mut">started ${ago(s.created)}, last seen ${ago(s.last_seen)}</span></div>`).join('') || '<div class="mut">None.</div>'}<h4>Sign-in history</h4><table><tr><th>Time</th><th>Address</th><th>Result</th><th></th></tr>${(lg || []).slice(0, 20).map(e => `<tr><td class="mut">${new Date(e.ts * 1000).toLocaleString()}</td><td class="mono">${esc(e.ip)}</td><td><span class="pill ${e.result === 'ok' ? 'OK' : 'WARNING'}">${esc(e.result)}</span></td><td class="mut">${esc(e.detail)}</td></tr>`).join('')}</table>`) }));
+}
+async function roleMgr(box) {
+  const [roles, perms] = await Promise.all([GET('/roles').then(x => x || []), GET('/permissions').then(x => x || [])]);
+  const groups = [...new Set(perms.map(p => p.group))];
+  const has = (r, k) => r.permissions.includes('*') || r.permissions.includes(k);
+  box.innerHTML = `<div class="row" style="margin-bottom:12px"><h3 style="margin:0;flex:1">Roles and permissions</h3><button class="btn pri" id="nr">+ New role</button></div>
+  <div class="card" style="overflow:auto"><table><tr><th>Permission</th>${roles.map(r => `<th style="text-align:center">${esc(r.name)}<div class="mut" style="font-weight:400">${r.users} user${r.users === 1 ? '' : 's'}${r.builtin ? ', built in' : ''}</div></th>`).join('')}</tr>
+  ${groups.map(g => `<tr><td colspan="${roles.length + 1}" class="mut" style="text-transform:uppercase;font-size:11px;letter-spacing:.06em">${esc(g)}</td></tr>` + perms.filter(p => p.group === g).map(p => `<tr><td><span class="mono">${esc(p.key)}</span><div class="mut">${esc(p.description)}</div></td>${roles.map(r => `<td style="text-align:center">${has(r, p.key) ? '<span class="pill OK">yes</span>' : '<span class="mut">-</span>'}</td>`).join('')}</tr>`).join('')).join('')}
+  <tr><td></td>${roles.map(r => `<td style="text-align:center">${r.builtin ? '' : `<button class="btn sm" data-er="${esc(r.name)}">Edit</button> <button class="btn sm bad" data-dr="${esc(r.name)}">Delete</button>`}</td>`).join('')}</tr></table></div>`;
+  const editor = r => modal(`<h2 style="margin-top:0">${r ? 'Edit role ' + esc(r.name) : 'New role'}</h2><label>Name</label><input id="n" value="${r ? esc(r.name) : ''}" ${r ? 'disabled' : ''} style="width:100%"><label>Description</label><input id="d" value="${r ? esc(r.description) : ''}" style="width:100%">${groups.map(g => `<h4>${esc(g)}</h4>` + perms.filter(p => p.group === g).map(p => `<label class="row" style="gap:8px"><input type="checkbox" data-p="${p.key}" ${r && has(r, p.key) ? 'checked' : ''}><span><span class="mono">${esc(p.key)}</span><span class="mut"> ${esc(p.description)}</span></span></label>`).join('')).join('')}<div class="row" style="margin-top:14px"><button class="btn pri" id="go">Save role</button></div>`, m => $('#go', m).onclick = guard(async () => { await POST('/roles', { name: $('#n', m).value, description: $('#d', m).value, permissions: [...m.querySelectorAll('[data-p]:checked')].map(x => x.dataset.p) }); m.remove(); toast('Role saved'); draw() }));
+  $('#nr', box).onclick = () => editor(null);
+  box.querySelectorAll('[data-er]').forEach(b => b.onclick = () => editor(roles.find(r => r.name === b.dataset.er)));
+  box.querySelectorAll('[data-dr]').forEach(b => b.onclick = guard(async () => { if (confirm('Delete role ' + b.dataset.dr + '?')) { await DEL('/roles/' + b.dataset.dr); draw() } }));
+}
+PAGE.users = async el => {
+  el.innerHTML = `<div id="um"></div><div id="rl" style="margin-top:22px"></div>
+  <div class="card" style="margin-top:16px"><h3>My API tokens</h3><div id="tk"></div><button class="btn sm" id="mt">Create token</button></div>`;
+  const tk = async () => { const t = (await GET('/me/tokens')) || []; $('#tk', el).innerHTML = t.map(x => `<div class="row"><span class="mono">${esc(x.name)}</span><span class="mut">${ago(x.last_used)}</span><button class="btn sm" data-x="${x.id}">Delete</button></div>`).join('') || '<span class="mut">None.</span>'; el.querySelectorAll('[data-x]').forEach(b => b.onclick = guard(async () => { await DEL('/me/tokens/' + b.dataset.x); tk() })) }; tk();
+  $('#mt', el).onclick = guard(async () => { const n = prompt('Token name:'); if (!n) return; const r = await POST('/me/tokens', { name: n }); modal(`<h2 style="margin-top:0">Copy your token now</h2><div class="mono" style="word-break:break-all;padding:10px;background:var(--inp);border-radius:10px">${esc(r.token)}</div><div class="mut" style="margin-top:8px">It is shown once. Use it as: Authorization: Bearer TOKEN</div>`); tk() });
+  await userMgr($('#um', el)); await roleMgr($('#rl', el));
+};
+PAGE.audit = async el => {
+  const [a, v] = await Promise.all([GET('/audit', { limit: 200 }), GET('/audit/verify')]); a.records = a.records || [];
+  el.innerHTML = `<div class="banner ${v.intact ? 'OK' : 'CRITICAL'}">${v.intact ? `Audit chain intact · ${v.records} records` : 'Audit chain BROKEN at record ' + v.broken_at}</div><div class="card"><table><tr><th>#</th><th>Time</th><th>User</th><th>Action</th><th>Object</th><th>Result</th><th>Detail</th></tr>${a.records.map(r => `<tr><td>${r.id}</td><td class="mut">${fmtT(r.ts)}</td><td>${esc(r.user)}</td><td>${esc(r.action)}</td><td class="mono">${esc(r.object)}</td><td>${esc(r.result)}</td><td class="mut">${esc(r.detail)}</td></tr>`).join('')}</table></div>`;
+};
+PAGE.ha = async el => {
+  const h = await GET('/ha');
+  el.innerHTML = `<div class="grid g2"><div class="card"><h3>This node</h3><div class="kpi">${esc(h.node)}<small>${esc(h.mode)}</small></div><div class="mut">Epoch ${h.epoch} · configured role ${esc(h.configured_role)}<br>Last catalog snapshot ${fmtT(h.last_catalog_backup)}<br>${h.writes_frozen ? '<b style="color:var(--crit)">Writes frozen: ' + esc(h.writes_frozen) + '</b>' : 'Writes allowed'}</div><div class="row" style="margin-top:12px"><button class="btn" id="bk">Snapshot catalog now</button><button class="btn" id="rl">Release disks (planned switchover)</button></div></div>
+  <div class="card"><h3>Take over disks from another server</h3><div class="mut">Move the JBOD or map the volumes to this server, power the old server off, then take over. This server restores users and settings from the snapshot on the disks and replays every manifest, so no file is lost.</div>${h.foreign_disks && h.foreign_disks.length ? `<div class="banner WARNING" style="margin-top:10px">${h.foreign_disks.length} disk(s) from another server are visible.</div>` : ''}<div class="row" style="margin-top:12px"><button class="btn bad" id="to">Take over…</button><button class="btn" id="rc">Rebuild catalog from disks</button></div></div></div>`;
+  $('#bk', el).onclick = guard(async () => { const r = await POST('/ha/backup'); toast('Snapshot ' + r.snapshot) });
+  $('#rl', el).onclick = guard(async () => { if (confirm('Stop writing and release the disks? This server will become read-only until it takes over again.')) { await POST('/ha/release'); toast('Released. Safe to move the JBOD.'); draw() } });
+  $('#rc', el).onclick = guard(async () => { if (confirm('Rebuild the catalog from manifests?')) { const r = await POST('/ha/rebuild-catalog'); toast('Catalog rebuilt: ' + r.files + ' files'); draw() } });
+  $('#to', el).onclick = () => modal(`<h2 style="margin-top:0">Take over</h2><p>Only continue if the other server is <b>powered off</b> (or fenced). Two servers writing to the same disks would corrupt data.</p><label>Type SERVER-OFF to confirm</label><input id="c" style="width:100%"><div class="row" style="margin-top:14px"><button class="btn bad" id="go">Take over now</button></div>`, m => $('#go', m).onclick = guard(async () => { const r = await POST('/ha/takeover', { confirm: $('#c', m).value }); m.remove(); toast(`Took over ${r.disks_adopted} disks, epoch ${r.new_epoch}`); draw() }));
+};
+PAGE.keys = async el => {
+  const k = await GET('/keys'); el.innerHTML = `<div class="card"><h3>Key ring</h3>${k.initialized ? `<div class="kpi">${k.unlocked ? ic('unlock', 18) + ' Unlocked' : ic('lock', 18) + ' Locked'}<small>${esc(k.mode)}${k.k ? ` · ${k.k} of ${k.shares} shares` : ''}</small></div><div class="mut">Key ${esc(k.key_id)} · created ${esc(k.created)}</div><div class="row" style="margin-top:12px">${k.unlocked ? '<button class="btn" id="lk">Lock</button>' : '<button class="btn pri" id="ul">Unlock</button>'}</div>` : `<div class="mut">Not set up. Files can be stored in plain form until you create a key ring. Per-file AES-256-GCM needs it.</div><div class="row" style="margin-top:12px"><button class="btn pri" id="ki">Create key ring</button></div>`}<div class="mut" style="margin-top:14px">Lose the passphrase or too many shares and encrypted files cannot be recovered. Store them offline in separate places.</div></div>`;
+  const b = id => $(id, el);
+  if (b('#lk')) b('#lk').onclick = guard(async () => { await POST('/keys/lock'); draw() });
+  if (b('#ul')) b('#ul').onclick = () => modal(`<h2 style="margin-top:0">Unlock</h2><label>Passphrase, or one share per line</label><textarea id="s" rows="4" style="width:100%"></textarea><div class="row" style="margin-top:14px"><button class="btn pri" id="go">Unlock</button></div>`, m => $('#go', m).onclick = guard(async () => { await POST('/keys/unlock', { secret: $('#s', m).value.split('\n').map(x => x.trim()).filter(Boolean) }); m.remove(); draw() }));
+  if (b('#ki')) b('#ki').onclick = () => modal(`<h2 style="margin-top:0">Create key ring</h2><label>Mode</label><select id="md"><option value="passphrase">Passphrase</option><option value="shamir">Split key (k of n shares)</option></select><label>Passphrase (passphrase mode)</label><input id="pp" type="password" style="width:100%"><label>Shares needed (k) / total (n)</label><div class="row"><input id="k" type="number" value="2" style="width:80px"><input id="n" type="number" value="3" style="width:80px"></div><div class="row" style="margin-top:14px"><button class="btn pri" id="go">Create</button></div>`, m => $('#go', m).onclick = guard(async () => { const r = await POST('/keys/init', { mode: $('#md', m).value, passphrase: $('#pp', m).value, k: +$('#k', m).value, n: +$('#n', m).value }); m.remove(); if (r.shares && r.shares.length) modal(`<h2 style="margin-top:0">Write down these shares</h2><div class="mut">Shown once. Give each to a different person.</div>${r.shares.map((s, i) => `<div class="mono" style="word-break:break-all;margin:8px 0;padding:8px;background:var(--inp);border-radius:8px">${i + 1}: ${esc(s)}</div>`).join('')}`); draw() }));
+};
+PAGE.settings = async el => {
+  const st = await GET('/settings'); const keys = Object.keys(st).sort();
+  el.innerHTML = `<div class="card"><div class="row"><h3 class="grow" style="margin:0">Settings</h3><button class="btn sm" id="tn">Send test notification</button><button class="btn sm" id="sm">Poll SMART now</button></div><form id="sf"><table>${keys.map(k => `<tr><td class="mono">${esc(k)}</td><td><input name="${esc(k)}" value="${/pass|secret/.test(k) && st[k] ? '' : esc(st[k])}" ${/pass|secret/.test(k) ? 'type="password" placeholder="(unchanged)"' : ''} style="width:100%"></td></tr>`).join('')}</table><button class="btn pri" style="margin-top:14px">Save changes</button></form></div>`;
+  $('#sf', el).onsubmit = guard(async e => { e.preventDefault(); const ch = {}; new FormData(e.target).forEach((v, k) => { if (v !== st[k] && !(/pass|secret/.test(k) && v === '')) ch[k] = v }); if (!Object.keys(ch).length) return toast('Nothing changed'); await PUT('/settings', ch); toast('Saved ' + Object.keys(ch).length + ' setting(s)') });
+  $('#tn', el).onclick = guard(async () => { await POST('/alerts/test'); toast('Test notification sent') });
+  $('#sm', el).onclick = guard(async () => { await POST('/smart/poll'); toast('SMART polled') });
+};
+
+window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (PAGE[h] && h !== S.page && S.me) { S.page = h; render() } });
+if (PAGE[location.hash.slice(1)]) S.page = location.hash.slice(1);
+render();

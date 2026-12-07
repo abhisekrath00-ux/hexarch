@@ -403,6 +403,9 @@ func (a *App) Put(req PutReq) (*FileRec, error) {
 			dir = req.Project + "/" + dir
 		}
 	}
+	if lim := a.DB.SettingInt("max_path_len"); lim > 0 && len("Data/")+len(dir)+1+len(name)+len(".ver000") > lim {
+		return nil, fmt.Errorf("path too long for Windows (%d characters, limit %d): use shorter folder or file names", len(dir)+1+len(name), lim)
+	}
 	logical := strings.ToLower(dir + "/" + name)
 	var prev *FileRec
 	if f, err := scanFile(a.DB.QueryRow(`SELECT `+fileCols+` FROM files WHERE logical=? AND is_current=1 AND deleted=0`, logical)); err == nil {

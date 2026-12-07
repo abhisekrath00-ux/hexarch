@@ -150,6 +150,7 @@ type Candidate struct {
 	Known      bool      `json:"known"`
 	HasForeign bool      `json:"has_foreign_data"`
 	Bay        int       `json:"bay"`
+	FS         FSInfo    `json:"filesystem"`
 }
 
 var bayRe = regexp.MustCompile(`(?i)(?:bay|slot|disk)[-_]?(\d+)`)
@@ -184,6 +185,7 @@ func (a *App) ScanCandidates() []Candidate {
 			seen[p] = true
 			c := Candidate{Path: p, Mounted: isMountPoint(p) || a.Cfg.AllowNonMountpoint, Bay: a.bayFromPath(p)}
 			c.Total, c.Free, _ = diskUsage(p)
+			c.FS = FileSystemOf(p)
 			if m, err := ReadDiskMeta(p); err == nil {
 				c.Meta = m
 				var n int
@@ -244,6 +246,9 @@ func (a *App) InitializeDisk(req InitDiskReq, user string) (*DiskRec, error) {
 	}
 	if !cand.Mounted {
 		return nil, errors.New("path is not a mount point: refusing to initialize a folder on the system disk")
+	}
+	if _, err := a.CheckFS(req.Path); err != nil {
+		return nil, err
 	}
 	if cand.HasForeign {
 		want := "FORMAT " + lastN(filepath.Base(req.Path), 4)
@@ -311,6 +316,7 @@ type DiskRec struct {
 	LocateUntil int64   `json:"locate_until"`
 	UsedBytes   int64   `json:"used_bytes"`
 	SetRole     string  `json:"set_label"`
+	FS          *FSInfo `json:"filesystem,omitempty"`
 }
 
 const diskCols = `disk_id,serial,model,size_bytes,free_bytes,mount_path,enclosure,bay,role,set_id,state,COALESCE(state_since,0),COALESCE(first_seen,0),COALESCE(last_seen,0),temp_c,power_on_hours,smart_status,smart_json,label,sas_address,error_count,notes,retired,locate_until`
@@ -348,6 +354,8 @@ func (a *App) ListDisks(includeRetired bool) []*DiskRec {
 	var out []*DiskRec
 	for rows.Next() {
 		if d, err := scanDisk(rows); err == nil {
+			fi := FileSystemOf(d.MountPath)
+			d.FS = &fi
 			out = append(out, d)
 		}
 	}

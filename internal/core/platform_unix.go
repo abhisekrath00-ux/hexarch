@@ -4,6 +4,7 @@ package core
 
 import (
 	"os"
+	"path/filepath"
 	"syscall"
 )
 
@@ -34,4 +35,17 @@ func isMountPoint(path string) bool {
 		return false
 	}
 	return sa.Dev != sb.Dev || sa.Ino == sb.Ino
+}
+
+// FileSystemOf reports the filesystem type under path from /proc/self/mountinfo.
+func FileSystemOf(path string) FSInfo {
+	b, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		return classifyFS("")
+	}
+	abs := path
+	if r, err := filepath.EvalSymlinks(path); err == nil {
+		abs = r
+	}
+	return classifyFS(parseMountInfo(string(b), abs))
 }
