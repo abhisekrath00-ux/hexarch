@@ -117,7 +117,7 @@ func (a *App) Ready() (bool, []Check) {
 	}
 	online := 0
 	for _, d := range a.ListDisks(false) {
-		if d.State == "online" || d.State == "active" || d.State == "in_set" {
+		if diskReadable(d) {
 			online++
 		}
 	}
