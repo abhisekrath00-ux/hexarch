@@ -19,7 +19,7 @@ Made with ❤️ by Hexmon Technology.
 ## Install (Linux, including a Proxmox VM)
 
 ```bash
-tar xzf hexarch-1.1.0-linux-amd64.tar.gz && cd hexarch-1.1.0-linux-amd64
+tar xzf hexarch-1.2.0-linux-amd64.tar.gz && cd hexarch-1.2.0-linux-amd64
 sudo ./install.sh
 ```
 

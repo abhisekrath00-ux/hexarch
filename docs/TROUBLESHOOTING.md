@@ -20,12 +20,12 @@ The web UI has the same: Alerts page, Logs and metrics page (search, level filte
 | Alert `disk.not_ntfs` | A disk was remounted with another file system | Remount as ntfs3 or ntfs-3g |
 | Alert `search.opensearch_down` | OpenSearch container stopped or out of memory | `docker compose ps`, `docker compose logs opensearch`. Search keeps working on the built-in engine. After it returns run Reindex |
 | OpenSearch will not start, "max virtual memory areas" | `vm.max_map_count` too low | `sudo sysctl -w vm.max_map_count=262144` (the setup script does this) |
-| Search shows old or missing hits | OpenSearch missed events while down | Logs and metrics page, Reindex (or `POST /api/v1/search/reindex`) |
+| Search shows old or missing hits | OpenSearch missed events while down | Integrations page, Search engine, Reindex (or `POST /api/v1/search/reindex`) |
 | Clock alerts (`time.drift`, `time.unreachable`) | NTP server unreachable or clock jumped | Time page: check mode and servers. In `host` mode fix the OS clock |
 | Network apply reverted by itself | You did not confirm within 90 s | The previous settings were restored on purpose. Apply again and press Confirm |
 | Lost access after IP change | Wrong gateway or interface | Use the console: `hexarch netcfg --interface IF --address IP/24 --gateway GW --apply` |
 | Backup alert `backup.failed` | Drive not mounted, full, or a source copy is damaged | Mount the drive, run the backup again (it resumes). The alert text names the first failing file |
-| Webhook shows failures | Receiver down or wrong URL | Integration page, Test. Deliveries retry 3 times then count a failure |
+| Webhook shows failures | Receiver down or wrong URL | Integrations page, Test. Deliveries retry 3 times then count a failure |
 | User locked out | Too many wrong passwords | Users page, Unlock, or `hexarch user reset NAME` |
 | Audit chain broken | Audit table edited outside HexArch | `hexarch verify-audit` reports the first bad record. Keep the evidence; do not repair silently |
 | Over-temperature shutdown happened | Three hot readings in a row above `host_temp_crit_c` | Fix cooling first. Check Alerts for which sensor |

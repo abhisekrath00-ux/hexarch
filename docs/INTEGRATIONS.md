@@ -4,7 +4,7 @@
 Everything the UI does goes through `/api/v1`. Live reference: `/api/v1/openapi.json` and [API.md](API.md).
 
 ## API keys
-Profile > API keys, or `POST /api/v1/me/tokens` with `{name, scope, expires_days, projects}`. The key (starts `hxa_`) is shown once.
+Integrations page (API keys), or `POST /api/v1/me/tokens` with `{name, scope, expires_days, projects}`. The key (starts `hxa_`) is shown once.
 - `read`: GET only. No administration routes.
 - `write`: read and write files and jobs. No administration routes.
 - `full`: whatever the owning user can do.

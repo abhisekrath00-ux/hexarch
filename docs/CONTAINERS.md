@@ -38,11 +38,11 @@ The image has a `HEALTHCHECK` (`hexarch healthcheck`, asks `/api/v1/health` on l
 
 On a machine with internet and Docker:
 ```bash
-cd container && ./make-offline-bundle.sh 1.1.0     # creates hexarch-offline-1.1.0.tar
+cd container && ./make-offline-bundle.sh 1.2.0     # creates hexarch-offline-1.2.0.tar
 ```
 Carry the tar to the offline server:
 ```bash
-tar xf hexarch-offline-1.1.0.tar && cd hexarch-offline
+tar xf hexarch-offline-1.2.0.tar && cd hexarch-offline
 sha256sum -c SHA256SUMS && ./install-container.sh   # loads both images from ./images, starts the stack
 ```
 No registry or internet is needed on the offline server. Docker Engine 24+ with the Compose plugin must be installed there.
