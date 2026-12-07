@@ -148,6 +148,10 @@ type App struct {
 	metaCache    sync.Map // disk root -> cachedMeta
 	permCache    sync.Map // role name -> permission set
 	tstate       timeState
+	netMu        sync.Mutex
+	netPending   *NetConfig
+	netDeadline  time.Time
+	netTimer     *time.Timer
 }
 
 type diskStat struct {

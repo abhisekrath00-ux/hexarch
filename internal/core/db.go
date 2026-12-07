@@ -184,6 +184,7 @@ var Defaults = map[string]string{
 	"host_temp_warn_c":               "75",
 	"host_temp_crit_c":               "90",
 	"shutdown_command":               "systemctl poweroff",
+	"network_config":                "",
 	"time_mode":                      "host",
 	"ntp_servers":                    "",
 	"ntp_server_enabled":             "false",
