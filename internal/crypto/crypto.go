@@ -4,7 +4,7 @@
 // File format (all integers big endian):
 //
 //	magic "HXAE" | version(1) | chunkLog2(1) | keyID(8) | noncePrefix(4) |
-//	wrappedFileKey(12 nonce + 32 key + 16 tag = 60) | chunk* 
+//	wrappedFileKey(12 nonce + 32 key + 16 tag = 60) | chunk*
 //
 // Each chunk is AES-256-GCM(fileKey, nonce = noncePrefix||chunkIndex(8),
 // aad = 0x01 for the final chunk, 0x00 otherwise). The final flag stops
