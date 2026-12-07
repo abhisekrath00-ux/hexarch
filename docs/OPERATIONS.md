@@ -1,0 +1,91 @@
+# Operations guide
+
+## 1. Install
+
+**Linux or a Proxmox VM guest:** `sudo ./install.sh`. It creates the `hexarch` user, `/etc/hexarch/config.json`, `/var/lib/hexarch`, a systemd unit, and installs `smartmontools` and `sg3-utils` when it can. Options: `--yes` (no questions), `--disks GLOB`, `--host NAME`, `--no-start`, `--no-systemd`.
+
+**Windows:** elevated PowerShell, `install.ps1`. Registers the Windows service `HexArch` and opens TCP 8443.
+
+First visit `https://<server>:8443`: create the administrator. Copy `/var/lib/hexarch/tls/ca.crt` to client PCs and trust it to remove the browser warning.
+
+`hexarch menu` is an interactive admin menu (status, add admin, reset password, takeover, release, backup, restart, logs).
+
+## 2. Config file (`/etc/hexarch/config.json`)
+
+| Key | Meaning |
+|---|---|
+| `node_id` | Name of this server. Must differ between the two servers. |
+| `role` | `active` or `standby` (a standby does not mount disks until *Take over*). |
+| `data_dir` | Catalog, TLS keys, temp uploads. Back it up or rely on the disk snapshots. |
+| `listen` | Web address, default `:8443`. |
+| `public_host` | Name or IP put in the TLS certificate. |
+| `disk_globs` | Where archive disks are mounted, e.g. `["/srv/hexarch/disks/*"]` (each match is one disk). |
+| `hot_folder` | Optional folder watched for files. Sub-folder name = project; loose files go to project `Inbox`. Done files move to `.done`, failures to `.failed`. |
+| `ingest` | SFTP endpoints `{name, port, project, enabled, bind}`. Create user names in the Ingest page. |
+| `enclosures` | `{id, name, bays, cols, sg_device}`; `sg_device` (e.g. `/dev/sg3`) enables SES locate LEDs. Default 84 bays for the Exos 5U84. |
+| `array` | Controller array adapter, see below. |
+| `simulate_smart` | Lab only. |
+
+All other settings (alerts, rebuild speed, retention, lockout, thresholds) are in the web UI under **Settings** and stored in the catalog; defaults are listed in `internal/core/db.go`.
+
+## 3. Disks and sets
+
+1. Present each disk to the OS as its own volume, format it (NTFS or ext4/XFS), mount it. Do not use RAID on the disks: HexArch does the mirroring.
+2. **Enclosure > disk > Manage** or `POST /disks/init`: registers a blank disk. A folder that already contains other data is refused unless you type the confirmation.
+3. Give every disk a bay number (Manage > Set bay) and print its QR label.
+4. Mark one or two disks as **hot spare**.
+5. **Sets > New set**: choose profile (P1 = 2 copies, P2 = 3 copies) and the disks. A policy decides which files go to which profile (Policies page).
+
+## 4. A disk fails
+
+1. A critical alert appears on the dashboard and goes out by e-mail, syslog, SNMP trap, webhook or SMS command, repeating and escalating until acknowledged.
+2. If a spare exists the rebuild starts by itself. Progress is on Dashboard and Jobs.
+3. Find the failed disk: Enclosure > click it > **Locate** lights the bay LED (or blinks activity).
+4. Replace it. Initialise the new disk, mark it spare (or use *Replace* on the set). The rebuild copies everything from the surviving copy and verifies each file.
+5. While a P1 set is degraded there is one copy only. New writes skip degraded sets. Keep the window short: use **Urgent** on the Jobs page to rebuild at full speed.
+
+## 5. Two servers: moving the JBOD
+
+Planned: on server A, **High availability > Release disks**. Move the cable or map the volumes to B. On B, **Take over**.
+
+Server A has failed: make sure A is off (pull its power). Connect to B. On B, **Take over** and type `SERVER-OFF`. B restores users, settings and catalog from the disks and replays all manifests. Check **Audit** and the file count.
+
+If A later boots, it sees the newer epoch and freezes writes. Reinstall or keep it as the standby.
+
+## 6. Backup and disaster recovery
+
+- The catalog is snapshotted to every disk every `catalog_backup_hours` (and on demand). The disks themselves hold all files and manifests.
+- Total catalog loss: `hexarch rebuild-catalog` (or UI). Users and settings come from the newest snapshot on the disks.
+- A single disk read on a PC: open `Data/` normally. If files are encrypted use the offline decrypt tool from `_ARCHIVE/tools/` with the keyring file and your passphrase.
+- RFP note: 1:1 does not survive two disks failing or the room being lost. Keep an offline copy (a third disk set rotated off-site) for that.
+
+## 7. Encryption
+
+Keys page: create the key ring (passphrase, or k-of-n split shares). Policies with *Encrypt* store those files with AES-256-GCM. After a restart the key ring is locked; unlock it (encrypted files are unreadable while locked). Write the passphrase or shares down offline: nobody can recover them.
+
+BitLocker: enable it on the volumes with Windows tools, then store recovery keys on the Keys page (stored encrypted). HexArch does not unlock BitLocker.
+
+## 8. Seagate Exos X 5U84 (controller array)
+
+The Exos is a RAID array, not a plain JBOD. To keep HexArch's own mirroring, expose **each drive as its own single-drive volume** (ask the OEM whether and how; it needs confirming on the real unit). Drives must be SAS. Both controllers can be cabled to both servers; map the volumes to only the active server, or to both and rely on HexArch fencing.
+
+Because the server sees volumes, set:
+
+```json
+"array": { "type": "exos", "host": "10.0.0.50", "user": "manage", "port": 22 }
+```
+and export `HEXARCH_ARRAY_PASSWORD`. HexArch then reads drive health, serial and temperature and lights locate LEDs through the array CLI (`show disks`, `set led disk <slot> enable`). The command text can be changed with `show_disks_cmd`, `locate_on_cmd`, `locate_off_cmd`. **Untested on real firmware**: verify on site.
+
+## 9. Monitoring
+
+`GET /api/v1/health` for load balancers and uptime checks. Alerts: SMTP, syslog, SNMP trap, webhook, SMS command; set them in Settings and press *Send test notification*.
+
+## 10. Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| Web UI will not load | `systemctl status hexarch`, `journalctl -u hexarch -n 50`; port 8443 in the firewall |
+| "writes frozen" banner | Another server took the disks (see HA page). Do not force it; decide which server owns the disks |
+| Disk shows MISSING but is connected | Is it mounted where `disk_globs` looks? `hexarch status` |
+| Upload refused (409) | Standby node, frozen, or no healthy set with free space; see Sets |
+| Cannot read encrypted file | Key ring locked; unlock on the Keys page |

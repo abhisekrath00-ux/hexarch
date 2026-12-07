@@ -238,3 +238,8 @@ func TestHotFolder(t *testing.T) {
 	}
 	t.Fatal("hot folder did not ingest")
 }
+
+func setupApp(t *testing.T) *core.App {
+	_, a := setup(t)
+	return a
+}
