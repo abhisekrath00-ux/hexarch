@@ -39,7 +39,9 @@ Files in a set have the **same relative path on every member disk**.
 3. Stream to a temp file on each member in parallel (same goroutine fan-out, chunked), hashing as it goes. When encrypting, each chunk is AES-256-GCM sealed.
 4. fsync, re-read and verify the SHA-256 (setting `verify_after_write`), atomic rename into `Data/`.
 5. Append a manifest line to each disk, then commit the catalog row and copy rows.
-6. If a member failed mid-write the file is stored with the copies that worked, marked `pending` on the others, and a warning is raised. A later resync fills the gap.
+6. If a member fails mid-write so fewer than the required copies are good (2 for P1, per `ack_policy_1_2` for P2), the write is refused with an error, the temp files are removed and nothing is cataloged: the sender retries. When a set is already degraded and `skip_degraded_for_new_writes` is off, writes are accepted with the copies that are healthy and the missing copies are resynced later.
+
+Which set gets the file: `placement_mode` = `balance` (default: most free space, ties broken by fewest stored bytes, so equal sets fill evenly), `fill-first`, or `project` (keep a project together in one set).
 
 ## Read path
 

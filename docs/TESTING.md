@@ -8,6 +8,11 @@ Run everything: `scripts/test-all.sh` (go vet + `go test -count=1 ./...`).
 |---|---|
 | Crypto | AES-GCM chunk stream, seek, tamper detection, key ring, Shamir k-of-n |
 | Write and read | Parallel mirror write, verify, failover read, versions, duplicates, encryption on and off |
+| Placement | Files spread across equal sets; project affinity mode |
+| Fault injection | Member disk removed mid-write (write refused, no residue, old data intact, retry on degraded set), all members unwritable, crash leftovers (stale temp files and a torn manifest line) cleaned/tolerated on restart and catalog rebuild, 300 files readable after losing a disk |
+| FTPS ingest | AUTH TLS required before login, bad password refused, PROT P required, uploads cataloged, read/delete refused |
+| UI click-through | Headless Chrome clicked every control on all 14 pages (about 100 controls, 20+ dialogs), submitted dialogs with empty input: no JS errors, validation messages shown; found and fixed one CSP-blocked inline handler |
+| systemd | Generated unit passes `systemd-analyze verify` (service not started) |
 | Failures | Corrupt copy skipped on read; all copies lost gives an error; locked key ring blocks encrypted reads only; returning disk resynced; missing disk degrades the set; spare rebuild; scrub repair |
 | HA | Takeover with epoch fencing, release, catalog rebuild from manifests (including empty catalog) |
 | Security | RBAC, lockout, CSRF header, token auth, audit chain verification, write-only SFTP |
@@ -25,8 +30,9 @@ Run everything: `scripts/test-all.sh` (go vet + `go test -count=1 ./...`).
 - Proxmox HBA passthrough and the physical JBOD plug-over
 - Throughput and long-run soak (hundreds of TB, 84 disks); behaviour on ENOSPC at scale
 - BitLocker interplay (HexArch only records recovery keys)
-- Clicking every UI dialog under every role
-- FTPS (not implemented; SFTP only)
+- UI flows with valid input in every dialog (API tests cover the same calls) and under non-admin roles
+- FTPS with real devices/clients (tested only with a scripted client); passive-port firewalling
+- Fault injection used read-only folders as the stand-in for ENOSPC; a real full filesystem was not tested
 
 ## Acceptance checklist for site
 

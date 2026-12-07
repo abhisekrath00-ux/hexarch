@@ -12,7 +12,7 @@ Made with ❤️ by Hexmon Technology.
 - **Physical identity.** Bay map, QR labels, locate LED (SES, array CLI, or activity blink), pull guard that warns before the wrong disk is removed.
 - **Two servers, manual plug-over.** Only one server may write. Moving the JBOD to the other server and running *Take over* restores users, settings and the catalog from the disks. The old server is fenced by an epoch number.
 - **Encryption.** Transport TLS 1.3 only. Optional per-file AES-256-GCM with a passphrase or split (k of n) key, plus a free offline decrypt tool. BitLocker is recorded and its recovery keys are stored encrypted (HexArch does not drive BitLocker).
-- **Ingest.** Web upload (drag and drop, resumable), REST API, SFTP endpoints per device, hot folder.
+- **Ingest.** Web upload (drag and drop, resumable), REST API, SFTP and FTPS endpoints per device, hot folder.
 - **Search.** Full text and fuzzy names, facets (type, project, tag, date, device, size), duplicates, trash and versions.
 - **Audit.** Hash-chained log of every action; the chain can be verified from the UI and CLI.
 

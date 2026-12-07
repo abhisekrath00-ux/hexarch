@@ -2,6 +2,8 @@
 
 ## 1. Install
 
+**Disk sizing note:** with 24 TB drives a rebuild takes about 27 hours at full speed (about 44 hours at the default 150 MB/s cap). A P1 set has one copy during that time. Use P2 for important data, keep a hot spare, and mix drive batches inside a set.
+
 **Linux or a Proxmox VM guest:** `sudo ./install.sh`. It creates the `hexarch` user, `/etc/hexarch/config.json`, `/var/lib/hexarch`, a systemd unit, and installs `smartmontools` and `sg3-utils` when it can. Options: `--yes` (no questions), `--disks GLOB`, `--host NAME`, `--no-start`, `--no-systemd`.
 
 **Windows:** elevated PowerShell, `install.ps1`. Registers the Windows service `HexArch` and opens TCP 8443.
@@ -21,10 +23,12 @@ First visit `https://<server>:8443`: create the administrator. Copy `/var/lib/he
 | `public_host` | Name or IP put in the TLS certificate. |
 | `disk_globs` | Where archive disks are mounted, e.g. `["/srv/hexarch/disks/*"]` (each match is one disk). |
 | `hot_folder` | Optional folder watched for files. Sub-folder name = project; loose files go to project `Inbox`. Done files move to `.done`, failures to `.failed`. |
-| `ingest` | SFTP endpoints `{name, port, project, enabled, bind}`. Create user names in the Ingest page. |
+| `ingest` | Upload endpoints `{name, port, project, enabled, bind, protocol}`. `protocol` is `sftp` (default) or `ftps` (explicit FTP over TLS; also set `pasv_min`, `pasv_max` and open those ports; `public_ip` when behind NAT). Create user names in the Ingest page. |
 | `enclosures` | `{id, name, bays, cols, sg_device}`; `sg_device` (e.g. `/dev/sg3`) enables SES locate LEDs. Default 84 bays for the Exos 5U84. |
 | `array` | Controller array adapter, see below. |
 | `simulate_smart` | Lab only. |
+
+`placement_mode` (Settings): `balance`, `fill-first` or `project`.
 
 All other settings (alerts, rebuild speed, retention, lockout, thresholds) are in the web UI under **Settings** and stored in the catalog; defaults are listed in `internal/core/db.go`.
 
