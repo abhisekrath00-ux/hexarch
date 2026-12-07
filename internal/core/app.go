@@ -18,7 +18,7 @@ import (
 )
 
 // Version is set at build time with -ldflags.
-var Version = "1.13.0"
+var Version = "1.14.0"
 
 var ErrStandby = errors.New("this node is in standby: disks are offline here. Take over first (HA page)")
 var ErrFrozen = errors.New("writes are frozen")
@@ -124,7 +124,6 @@ type App struct {
 	dk           []byte
 	keyring      *crypto.Keyring
 	writesFrozen string
-	standbyMsg   string
 	ha           haState
 
 	ctx    context.Context
@@ -157,11 +156,9 @@ type App struct {
 }
 
 type diskStat struct {
-	mu        sync.Mutex
-	errors    int
-	lastErr   time.Time
-	active    atomic.Int32
-	removedAt time.Time
+	mu      sync.Mutex
+	errors  int
+	lastErr time.Time
 }
 
 func New(cfg *Config) (*App, error) {

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.14.0
+- Dashboard regression script `tests/ui/regression.js` (18 of 18 pages load without JS or 5xx errors).
+- `TestVIPRealIP`: real `ip` commands on a dummy interface in a private network namespace.
+- Removed unused fields (4 minor staticcheck notes remain in tests and bitlocker.go).
+
 ## 1.13.0
 Production-grade pass, milestone 4: soak, backup and restore matrix, monitoring rules, maturity matrix.
 - New tests: concurrent soak with checksum verification (`HEXARCH_SOAK_SECONDS`), backup and restore matrix for 1:1 and 3-copy sets.
