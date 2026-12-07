@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # HexArch installer for Linux (Debian, Ubuntu, Proxmox VM guests, RHEL family).
 # Usage:  sudo ./install.sh [--yes] [--disks GLOB] [--host NAME] [--no-start] [--no-systemd]
+#                         [--db postgres|sqlite] [--database-url postgres://...]
+# Catalog database: PostgreSQL is the default (installed locally unless you pass --database-url).
+# SQLite is for small single-user installs only.
 # Run from the unpacked release folder (it needs the 'hexarch' binary next to it).
 # Testing: set HEXARCH_ROOT=/some/dir to install into a staging folder without root.
 set -euo pipefail
 
 ROOT="${HEXARCH_ROOT:-}"
-YES=0; DISKS="/srv/hexarch/disks/*"; HOST=""; START=1; SYSTEMD=1
+DBMODE=postgres; DBURL=""; YES=0; DISKS="/srv/hexarch/disks/*"; HOST=""; START=1; SYSTEMD=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --yes|-y) YES=1;; --disks) DISKS="$2"; shift;; --host) HOST="$2"; shift;;
-    --no-start) START=0;; --no-systemd) SYSTEMD=0;; -h|--help) sed -n 2,6p "$0"; exit 0;;
+    --db) DBMODE="$2"; shift;; --database-url) DBURL="$2"; DBMODE=external; shift;; --no-start) START=0;; --no-systemd) SYSTEMD=0;; -h|--help) sed -n 2,9p "$0"; exit 0;;
     *) echo "unknown option $1"; exit 2;;
   esac; shift
 done
@@ -46,16 +49,35 @@ if [ "$YES" -eq 0 ]; then
   read -r -p "  Where are the archive disks mounted? (glob) [$DISKS]: " a; [ -n "$a" ] && DISKS="$a"
 fi
 
+case "$DBMODE" in postgres|sqlite|external) ;; *) die "--db must be postgres or sqlite";; esac
 CONF="$ROOT/etc/hexarch"; DATA="$ROOT/var/lib/hexarch"; PREFIX="$ROOT/usr/local/bin"
 step "creating folders" bash -c "mkdir -p '$CONF' '$DATA' '$PREFIX' '$ROOT/srv/hexarch/disks'"
 if [ -z "$ROOT" ]; then id hexarch >/dev/null 2>&1 || step "creating service user" useradd --system --home "$DATA" --shell /usr/sbin/nologin hexarch; fi
 step "installing program" install -m 0755 "$BIN" "$PREFIX/hexarch"
+setup_postgres(){
+  command -v psql >/dev/null 2>&1 && pg_isready >/dev/null 2>&1 && return 0
+  if command -v apt-get >/dev/null; then DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql
+  elif command -v dnf >/dev/null; then dnf install -y postgresql-server && { [ -d /var/lib/pgsql/data/base ] || postgresql-setup --initdb; } && systemctl enable --now postgresql
+  else echo "no apt-get or dnf: install PostgreSQL 14+ yourself and rerun with --database-url"; return 1; fi
+  systemctl enable --now postgresql 2>/dev/null || true
+  for _ in $(seq 1 30); do pg_isready >/dev/null 2>&1 && return 0; sleep 1; done; return 1
+}
+if [ "$DBMODE" = postgres ] && [ ! -f "$CONF/config.json" ]; then
+  if [ -n "$ROOT" ]; then DBURL="postgres://hexarch:CHANGE-ME@127.0.0.1:5432/hexarch"; say "staging run: PostgreSQL not installed, URL placeholder written"
+  else
+    step "installing PostgreSQL" setup_postgres
+    PGPW="$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 28)"
+    step "creating the catalog database" bash -c "cd /tmp && (sudo -u postgres psql -tAc \"SELECT 1 FROM pg_roles WHERE rolname='hexarch'\" | grep -q 1 && sudo -u postgres psql -c \"ALTER ROLE hexarch PASSWORD '$PGPW'\" || sudo -u postgres psql -c \"CREATE ROLE hexarch LOGIN PASSWORD '$PGPW'\") && (sudo -u postgres psql -tAc \"SELECT 1 FROM pg_database WHERE datname='hexarch'\" | grep -q 1 || sudo -u postgres createdb -O hexarch hexarch)"
+    DBURL="postgres://hexarch:$PGPW@127.0.0.1:5432/hexarch"
+  fi
+fi
+DBLINE=""; [ -n "$DBURL" ] && DBLINE=$'\n  "database_url": "'"$DBURL"'",'
 if [ ! -f "$CONF/config.json" ]; then
   cat >"$CONF/config.json" <<JSON
 {
   "node_id": "$(hostname -s)",
   "role": "active",
-  "data_dir": "/var/lib/hexarch",
+  "data_dir": "/var/lib/hexarch",$DBLINE
   "listen": ":8443",
   "public_host": "$HOST",
   "disk_globs": ["$DISKS"]
@@ -74,8 +96,9 @@ if [ "$SYSTEMD" -eq 1 ] && [ -z "$ROOT" ] && command -v systemctl >/dev/null; th
   cat >/etc/systemd/system/hexarch.service <<'UNIT'
 [Unit]
 Description=HexArch archival storage
-After=network-online.target local-fs.target
+After=network-online.target local-fs.target postgresql.service
 Wants=network-online.target
+Wants=postgresql.service
 
 [Service]
 User=hexarch

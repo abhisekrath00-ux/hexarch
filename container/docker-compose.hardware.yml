@@ -1,0 +1,10 @@
+# Optional override for real hardware: SMART reads and enclosure (SES) LEDs.
+#   docker compose -f docker-compose.yml -f docker-compose.hardware.yml up -d
+# List the devices of YOUR enclosure (ls /dev/sg* /dev/sd*) and edit below.
+services:
+  hexarch:
+    cap_add: [SYS_RAWIO]
+    group_add: ["disk"]
+    devices:
+      - /dev/sg0:/dev/sg0
+      - /dev/sg1:/dev/sg1

@@ -44,6 +44,10 @@ func main() {
 		lab(os.Args[2:])
 		return
 	}
+	if cmd == "healthcheck" {
+		healthcheck()
+		return
+	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	cfgPath := fs.String("config", envOr("HEXARCH_CONFIG", defaultConfig), "config file")
 	fs.Parse(os.Args[2:])
@@ -83,6 +87,7 @@ func usage() {
   hexarch release             planned switchover: release the disks
   hexarch rebuild-catalog     rebuild the catalog from the manifests on the disks
   hexarch verify-audit        verify the audit hash chain
+  hexarch healthcheck         exit 0 when the local server is healthy (used by containers)
   hexarch version
 
 Options: --config FILE (default ` + defaultConfig + `, env HEXARCH_CONFIG)
@@ -228,4 +233,21 @@ func check(err error) {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
 	}
+}
+
+// healthcheck is the container HEALTHCHECK: it asks the local server for /api/v1/health.
+// Certificate checks are skipped because it only ever talks to 127.0.0.1.
+func healthcheck() {
+	addr := envOr("HEXARCH_HEALTH_ADDR", "127.0.0.1:8443")
+	c := &http.Client{Timeout: 4 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+	for _, scheme := range []string{"https", "http"} {
+		resp, err := c.Get(scheme + "://" + addr + "/api/v1/health")
+		if err == nil {
+			resp.Body.Close()
+			if resp.StatusCode == 200 {
+				return
+			}
+		}
+	}
+	os.Exit(1)
 }

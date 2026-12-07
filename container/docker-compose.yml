@@ -1,0 +1,56 @@
+# HexArch + PostgreSQL. Start with:  ./install-container.sh   (or: docker compose up -d)
+# Catalog = PostgreSQL (default). Archive disks are mounted on the HOST under /srv/hexarch/disks/*
+# and passed in as one bind mount. Only ONE server may mount a given disk at a time (see docs/CONTAINERS.md).
+name: hexarch
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: hexarch
+      POSTGRES_PASSWORD: ${HEXARCH_DB_PASSWORD:?run install-container.sh or copy .env.example to .env}
+      POSTGRES_DB: hexarch
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hexarch -d hexarch"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    shm_size: 256mb
+    command: ["postgres", "-c", "max_connections=200", "-c", "shared_buffers=${HEXARCH_PG_SHARED_BUFFERS:-512MB}", "-c", "synchronous_commit=on"]
+
+  hexarch:
+    image: ${HEXARCH_IMAGE:-hexarch:1.1.0}
+    build:
+      context: ..
+      dockerfile: container/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    user: "${HEXARCH_UID:-10001}:${HEXARCH_GID:-10001}"
+    environment:
+      HEXARCH_DATABASE_URL: postgres://hexarch:${HEXARCH_DB_PASSWORD}@db:5432/hexarch
+      HEXARCH_NODE_ID: ${HEXARCH_NODE_ID:-hexarch-1}
+      HEXARCH_PUBLIC_HOST: ${HEXARCH_PUBLIC_HOST:-localhost}
+      HEXARCH_ROLE: ${HEXARCH_ROLE:-active}
+    ports:
+      - "${HEXARCH_HTTPS_PORT:-8443}:8443"
+      - "${HEXARCH_SFTP_PORT:-2222}:2222"
+      - "${HEXARCH_FTPS_PORT:-2121}:2121"
+    volumes:
+      - state:/var/lib/hexarch
+      - config:/etc/hexarch
+      - type: bind
+        source: ${HEXARCH_DISKS:-/srv/hexarch/disks}
+        target: /srv/hexarch/disks
+        bind:
+          propagation: rslave   # disks mounted on the host after start show up inside
+    # Optional SMART / enclosure LEDs: add -f docker-compose.hardware.yml (needs /dev/sg* access).
+    stop_grace_period: 60s
+
+volumes:
+  pgdata:
+  state:
+  config:
