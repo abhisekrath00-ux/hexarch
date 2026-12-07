@@ -5,12 +5,14 @@
 package api
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -103,6 +105,13 @@ func (s *Server) serve(rt Route, w http.ResponseWriter, r *http.Request) {
 			jerr(w, 500, "internal error")
 		}
 	}()
+	if strings.HasSuffix(rt.Path, "/metrics") {
+		// Prometheus scrape token from the environment: read-only access to this one route
+		if t := os.Getenv("HEXARCH_METRICS_TOKEN"); len(t) >= 16 && subtle.ConstantTimeCompare([]byte(bearer(r)), []byte(t)) == 1 {
+			rt.H(c)
+			return
+		}
+	}
 	if rt.Role != Public {
 		tok := bearer(r)
 		cookie := false

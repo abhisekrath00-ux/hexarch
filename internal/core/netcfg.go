@@ -430,3 +430,56 @@ func runShell(cmd string) (string, error) {
 }
 
 func mustJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
+
+// ApplyStaticNetwork applies a static configuration without a running HexArch (used by the host setup script).
+// confirm is called after the change; when it returns false the previous configuration is restored.
+func ApplyStaticNetwork(c NetConfig, confirm func() bool) (manager string, err error) {
+	manager = netManagerProbe()
+	files, cmds, err := c.Render(manager)
+	if err != nil {
+		return
+	}
+	backups := map[string][]byte{}
+	for p := range files {
+		if old, e := netRead(p); e == nil {
+			backups[p] = old
+		} else {
+			backups[p] = nil
+		}
+	}
+	undo := func() {
+		for p, old := range backups {
+			if old == nil {
+				netRemove(p)
+			} else {
+				netWrite(p, old)
+			}
+		}
+		switch manager {
+		case "netplan":
+			runShell("netplan apply")
+		case "networkd":
+			runShell("networkctl reload")
+		}
+	}
+	for p, data := range files {
+		if err = netWrite(p, []byte(data)); err != nil {
+			undo()
+			return manager, fmt.Errorf("cannot write %s: %w", p, err)
+		}
+	}
+	for _, cmd := range cmds {
+		if out, e := runShell(cmd); e != nil {
+			undo()
+			return manager, fmt.Errorf("%s failed: %v %s", cmd, e, strings.TrimSpace(out))
+		}
+	}
+	if confirm != nil && !confirm() {
+		undo()
+		return manager, errors.New("not confirmed: previous network settings restored")
+	}
+	return manager, nil
+}
+
+// DetectNetManager reports which network manager this host uses.
+func DetectNetManager() string { return netManagerProbe() }

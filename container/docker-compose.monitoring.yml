@@ -1,0 +1,38 @@
+# Optional Prometheus + Grafana, fully offline. Start with:
+#   docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
+# Grafana: http://<server>:3000  (user admin, password GRAFANA_ADMIN_PASSWORD from .env)
+# The built-in "Logs and metrics" page in HexArch works without these two containers.
+services:
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    restart: unless-stopped
+    user: "65534:65534"
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=180d", "--storage.tsdb.path=/prometheus"]
+    environment:
+      HEXARCH_METRICS_TOKEN: ${HEXARCH_METRICS_TOKEN:?run hexarch-setup.sh}
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - promdata:/prometheus
+    depends_on: [hexarch]
+    ports:
+      - "${HEXARCH_BIND_IP:-0.0.0.0}:9090:9090"
+    entrypoint: ["/bin/sh", "-c", "echo -n \"$$HEXARCH_METRICS_TOKEN\" > /tmp/token && exec /bin/prometheus \"$$@\"", "--"]
+  grafana:
+    image: grafana/grafana-oss:11.2.0
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?run hexarch-setup.sh}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafdata:/var/lib/grafana
+    depends_on: [prometheus]
+    ports:
+      - "${HEXARCH_BIND_IP:-0.0.0.0}:3000:3000"
+volumes:
+  promdata:
+  grafdata:

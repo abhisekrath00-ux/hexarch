@@ -40,6 +40,15 @@ func TestOpsEndpoints(t *testing.T) {
 	if code, b := adm.do("GET", "/api/v1/metrics", nil, nil); code != 200 || !strings.Contains(string(b), "hexarch_up 1") {
 		t.Fatalf("metrics %d %s", code, b)
 	}
+	t.Setenv("HEXARCH_METRICS_TOKEN", "prom-token-0123456789abcdef")
+	anon := &cl{t: t, url: c.url, tok: "prom-token-0123456789abcdef"}
+	if code, b := anon.do("GET", "/api/v1/metrics", nil, nil); code != 200 || !strings.Contains(string(b), "hexarch_up") {
+		t.Fatalf("scrape token %d", code)
+	}
+	anon.tok = "wrong-token-0123456789abcdef"
+	anon.must(401, "GET", "/api/v1/metrics", nil)
+	anon.tok = "prom-token-0123456789abcdef"
+	anon.must(401, "GET", "/api/v1/users", nil) // the token opens nothing else
 	// permissions: a standard user cannot see logs, metrics or the network page
 	adm.must(200, "POST", "/api/v1/users", map[string]any{"name": "bob", "password": "Temp-Passw0rd!1", "role": "standard"})
 	bob := login(t, c, "bob", "Temp-Passw0rd!1")

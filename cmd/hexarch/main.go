@@ -44,6 +44,10 @@ func main() {
 		lab(os.Args[2:])
 		return
 	}
+	if cmd == "netcfg" {
+		runNetcfg(os.Args[2:])
+		return
+	}
 	if cmd == "healthcheck" {
 		healthcheck()
 		return
@@ -87,6 +91,8 @@ func usage() {
   hexarch release             planned switchover: release the disks
   hexarch rebuild-catalog     rebuild the catalog from the manifests on the disks
   hexarch verify-audit        verify the audit hash chain
+  hexarch netcfg --interface IF --address IP/NN [--gateway GW] [--dns A,B] [--apply]
+                              show or apply a static IP (never DHCP), with automatic rollback
   hexarch healthcheck         exit 0 when the local server is healthy (used by containers)
   hexarch version
 

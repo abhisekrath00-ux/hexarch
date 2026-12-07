@@ -21,7 +21,7 @@ services:
     command: ["postgres", "-c", "max_connections=200", "-c", "shared_buffers=${HEXARCH_PG_SHARED_BUFFERS:-512MB}", "-c", "synchronous_commit=on"]
 
   hexarch:
-    image: ${HEXARCH_IMAGE:-hexarch:1.1.0}
+    image: ${HEXARCH_IMAGE:-hexarch:1.2.0}
     build:
       context: ..
       dockerfile: container/Dockerfile
@@ -35,10 +35,15 @@ services:
       HEXARCH_NODE_ID: ${HEXARCH_NODE_ID:-hexarch-1}
       HEXARCH_PUBLIC_HOST: ${HEXARCH_PUBLIC_HOST:-localhost}
       HEXARCH_ROLE: ${HEXARCH_ROLE:-active}
+      HEXARCH_CONTAINER: "1"
+      HEXARCH_METRICS_TOKEN: ${HEXARCH_METRICS_TOKEN:-}
+    cap_add: [NET_BIND_SERVICE]   # lets the unprivileged process serve NTP on UDP 123
     ports:
-      - "${HEXARCH_HTTPS_PORT:-8443}:8443"
-      - "${HEXARCH_SFTP_PORT:-2222}:2222"
-      - "${HEXARCH_FTPS_PORT:-2121}:2121"
+      # bound to the server's static address (HEXARCH_BIND_IP); 0.0.0.0 = every address of the host
+      - "${HEXARCH_BIND_IP:-0.0.0.0}:${HEXARCH_HTTPS_PORT:-8443}:8443"
+      - "${HEXARCH_BIND_IP:-0.0.0.0}:${HEXARCH_SFTP_PORT:-2222}:2222"
+      - "${HEXARCH_BIND_IP:-0.0.0.0}:${HEXARCH_FTPS_PORT:-2121}:2121"
+      - "${HEXARCH_BIND_IP:-0.0.0.0}:${HEXARCH_NTP_PORT:-123}:123/udp"
     volumes:
       - state:/var/lib/hexarch
       - config:/etc/hexarch
@@ -54,3 +59,10 @@ volumes:
   pgdata:
   state:
   config:
+
+# The container network uses a fixed private subnet so it never clashes with the site LAN and nothing runs DHCP.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${HEXARCH_DOCKER_SUBNET:-172.29.88.0/24}

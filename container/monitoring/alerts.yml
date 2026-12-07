@@ -1,0 +1,15 @@
+groups:
+  - name: hexarch
+    rules:
+      - alert: HexArchDown
+        expr: up{job="hexarch"} == 0
+        for: 2m
+      - alert: DiskNotOnline
+        expr: hexarch_disk_state == 0
+        for: 5m
+      - alert: ClockDrift
+        expr: abs(hexarch_clock_offset_seconds) > 1
+        for: 10m
+      - alert: ServerHot
+        expr: max(hexarch_host_temp_celsius) > 80
+        for: 5m

@@ -1,5 +1,5 @@
 # HexArch container image. Build from the repository root:
-#   docker build -f container/Dockerfile -t hexarch:1.1.0 .
+#   docker build -f container/Dockerfile -t hexarch:1.2.0 .
 FROM golang:1.26-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -9,7 +9,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/hexarch ./cmd/hexa
 
 FROM debian:bookworm-slim
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates smartmontools sg3-utils tini postgresql-client \
+ && apt-get install -y --no-install-recommends ca-certificates smartmontools sg3-utils tini postgresql-client libcap2-bin \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system --gid 10001 hexarch \
  && useradd --system --uid 10001 --gid hexarch --home /var/lib/hexarch --shell /usr/sbin/nologin hexarch \
@@ -17,9 +17,9 @@ RUN apt-get update \
  && chown -R hexarch:hexarch /var/lib/hexarch /etc/hexarch
 COPY --from=build /out/hexarch /usr/local/bin/hexarch
 COPY container/entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod 0755 /usr/local/bin/entrypoint.sh
+RUN chmod 0755 /usr/local/bin/entrypoint.sh && setcap cap_net_bind_service=+ep /usr/local/bin/hexarch
 ENV HEXARCH_CONFIG=/etc/hexarch/config.json
-EXPOSE 8443 2222 2121
+EXPOSE 8443 2222 2121 123/udp
 VOLUME ["/var/lib/hexarch", "/etc/hexarch"]
 # Runs as the unprivileged hexarch user. Archive disks are mounted by the HOST and
 # bind-mounted under /srv/hexarch/disks (see docker-compose.yml); the container never mounts them.
