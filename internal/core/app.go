@@ -124,26 +124,26 @@ type App struct {
 	jobStops map[int64]context.CancelFunc
 	urgent   atomic.Bool
 
-	diskLocks  sync.Map // disk_id -> *diskStat
-	rr         atomic.Uint64
-	BytesIn    atomic.Int64
-	BytesOut   atomic.Int64
-	auditMu    sync.Mutex
-	alertMu    sync.Mutex
-	writeMu    sync.Mutex
-	Notifier   Notifier
-	Log        *log.Logger
-	StartedAt  time.Time
-	ConfigPath string
+	diskLocks    sync.Map // disk_id -> *diskStat
+	rr           atomic.Uint64
+	BytesIn      atomic.Int64
+	BytesOut     atomic.Int64
+	auditMu      sync.Mutex
+	alertMu      sync.Mutex
+	writeMu      sync.Mutex
+	Notifier     Notifier
+	Log          *log.Logger
+	StartedAt    time.Time
+	ConfigPath   string
 	activeWrites atomic.Int64
-	metaCache  sync.Map // disk root -> cachedMeta
+	metaCache    sync.Map // disk root -> cachedMeta
 }
 
 type diskStat struct {
-	mu       sync.Mutex
-	errors   int
-	lastErr  time.Time
-	active   atomic.Int32
+	mu        sync.Mutex
+	errors    int
+	lastErr   time.Time
+	active    atomic.Int32
 	removedAt time.Time
 }
 
@@ -228,6 +228,7 @@ func (a *App) seedDefaults() {
 
 // Start launches all background workers. Call after New.
 func (a *App) Start() {
+	a.checkForeign()
 	a.recoverOnStart()
 	a.Go(a.healthLoop)
 	a.Go(a.alertLoop)

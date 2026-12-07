@@ -16,16 +16,16 @@ import (
 )
 
 type User struct {
-	ID         int64  `json:"id"`
-	Name       string `json:"name"`
-	FullName   string `json:"full_name"`
-	Role       string `json:"role"` // admin standard auditor
-	MustChange bool   `json:"must_change"`
-	Disabled   bool   `json:"disabled"`
-	Created    int64  `json:"created"`
-	LastLogin  int64  `json:"last_login"`
-	LockedUntil int64 `json:"locked_until"`
-	Email      string `json:"email"`
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	FullName    string `json:"full_name"`
+	Role        string `json:"role"` // admin standard auditor
+	MustChange  bool   `json:"must_change"`
+	Disabled    bool   `json:"disabled"`
+	Created     int64  `json:"created"`
+	LastLogin   int64  `json:"last_login"`
+	LockedUntil int64  `json:"locked_until"`
+	Email       string `json:"email"`
 }
 
 var ErrAuth = errors.New("invalid user name or password")
@@ -337,7 +337,9 @@ func (a *App) ListAPITokens(uid int64) []APIToken {
 	return out
 }
 
-func (a *App) DeleteAPIToken(uid, id int64) { a.DB.Exec(`DELETE FROM api_tokens WHERE id=? AND user_id=?`, id, uid) }
+func (a *App) DeleteAPIToken(uid, id int64) {
+	a.DB.Exec(`DELETE FROM api_tokens WHERE id=? AND user_id=?`, id, uid)
+}
 
 // CanRead reports whether the user may see files of the project.
 func (a *App) CanRead(u *User, project string) bool {

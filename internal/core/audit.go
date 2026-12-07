@@ -90,8 +90,8 @@ func (a *App) VerifyAudit() (brokenID int64, count int64, err error) {
 
 type AuditQuery struct {
 	User, Action, Q string
-	From, To       int64
-	Limit, Offset  int
+	From, To        int64
+	Limit, Offset   int
 }
 
 func (a *App) QueryAudit(q AuditQuery) ([]AuditRec, int) {

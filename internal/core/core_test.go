@@ -296,3 +296,100 @@ func TestAuditChainAndAuth(t *testing.T) {
 		t.Fatalf("lockout: %v", err)
 	}
 }
+
+func TestTakeoverToFreshServer(t *testing.T) {
+	a1 := newTestApp(t, 2)
+	d := a1.ListDisks(false)
+	a1.CreateSet("P1", []string{d[0].DiskID, d[1].DiskID}, "", "admin")
+	a1.CreateUser("admin", "Admin", "Adm1n-Passw0rd!", "admin", "", false)
+	a1.DB.SetSetting("org_name", "PXE Test")
+	f := putStr(t, a1, "Proj", "a.txt", "alpha")
+	putStr(t, a1, "Proj", "b.txt", "beta")
+	a1.SetTags(f.ID, []string{"Critical", "trial:7"}, "admin")
+	if _, err := a1.BackupCatalog("admin"); err != nil {
+		t.Fatal(err)
+	}
+	f3 := putStr(t, a1, "Proj", "after-backup.txt", "gamma") // newer than snapshot: must come from manifests
+	globs := a1.Cfg.DiskGlobs
+	// "plug the JBOD into server 2": new node, new empty catalog
+	cfg2 := &Config{NodeID: "server2", DataDir: t.TempDir(), DiskGlobs: globs, AllowNonMountpoint: true}
+	a2, err := New(cfg2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a2.Notifier = &noopNotifier{}
+	a2.Start()
+	defer a2.Close()
+	if !a2.IsStandby() {
+		t.Fatal("fresh server must NOT mount foreign disks automatically")
+	}
+	if _, err := a2.Put(PutReq{Project: "x", Name: "x.txt", Body: strings.NewReader("x")}); err == nil {
+		t.Fatal("writes must be refused before takeover")
+	}
+	if _, err := a2.Takeover(TakeoverReq{}, "admin"); err == nil {
+		t.Fatal("takeover without fence confirmation must be refused")
+	}
+	rep, err := a2.Takeover(TakeoverReq{Confirm: "SERVER-OFF"}, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.NewEpoch <= rep.OldEpoch || rep.Snapshot == "" {
+		t.Fatalf("report %+v", rep)
+	}
+	if a2.DB.Setting("org_name") != "PXE Test" || a2.UserCount() != 1 {
+		t.Fatal("settings/users not restored")
+	}
+	t.Logf("rebuild %+v", rep.Rebuild)
+	g, err := a2.GetFile(f.ID)
+	if err != nil || len(g.Tags) != 2 {
+		t.Fatalf("file+tags after takeover: %v %+v", err, g)
+	}
+	if readAll(t, a2, f3.ID) != "gamma" {
+		t.Fatal("file newer than snapshot lost")
+	}
+	if len(g.Copies) != 2 {
+		t.Fatalf("copies %d", len(g.Copies))
+	}
+	// the old server must stop writing: its epoch is now stale
+	a1.metaCache.Range(func(k, _ any) bool { a1.metaCache.Delete(k); return true })
+	if _, err := a1.Put(PutReq{Project: "Proj", Name: "late.txt", Body: strings.NewReader("zombie")}); err == nil {
+		t.Fatal("old server wrote after takeover")
+	}
+	if a1.Frozen() == "" {
+		t.Fatal("old server should be frozen")
+	}
+	// and server 2 can write
+	putStr(t, a2, "Proj", "new.txt", "delta")
+}
+
+func TestRebuildCatalogFromManifests(t *testing.T) {
+	a := newTestApp(t, 2)
+	d := a.ListDisks(false)
+	a.CreateSet("P1", []string{d[0].DiskID, d[1].DiskID}, "", "admin")
+	f1 := putStr(t, a, "P", "x.txt", "one")
+	putStr(t, a, "P", "x.txt", "two")
+	f3 := putStr(t, a, "P", "gone.txt", "three")
+	a.DeleteFile(f3.ID, "admin")
+	a.SetTags(f1.ID, []string{"old"}, "admin")
+	rep, err := a.RebuildCatalog("admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cur, del, vers int
+	a.DB.QueryRow(`SELECT count(*) FROM files WHERE is_current=1 AND deleted=0`).Scan(&cur)
+	a.DB.QueryRow(`SELECT count(*) FROM files WHERE deleted=1`).Scan(&del)
+	a.DB.QueryRow(`SELECT count(*) FROM files WHERE is_current=0`).Scan(&vers)
+	if cur != 1 || del != 1 || vers != 1 || rep.Files != 3 {
+		t.Fatalf("cur=%d del=%d vers=%d rep=%+v", cur, del, vers, rep)
+	}
+	g, _ := a.GetFile(f1.ID)
+	if len(g.Tags) != 1 || len(g.Copies) != 2 {
+		t.Fatalf("tags/copies lost %+v", g)
+	}
+	if readAll(t, a, f1.ID) != "one" {
+		t.Fatal("old version unreadable after rebuild")
+	}
+	if err := a.RestoreFile(f3.ID, "admin"); err != nil || readAll(t, a, f3.ID) != "three" {
+		t.Fatalf("restore: %v", err)
+	}
+}

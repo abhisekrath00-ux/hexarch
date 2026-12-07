@@ -25,24 +25,24 @@ func ProfileName(p string) string {
 }
 
 type SetRec struct {
-	SetID     string     `json:"set_id"`
-	Profile   string     `json:"profile"`
-	ProfileName string   `json:"profile_name"`
-	Copies    int        `json:"copies"`
-	State     string     `json:"state"`
-	Level     string     `json:"level"` // OK WARNING CRITICAL
-	Created   int64      `json:"created"`
-	Label     string     `json:"label"`
-	LastScrub int64      `json:"last_scrub"`
-	Service   bool       `json:"service_mode"`
-	Members   []*DiskRec `json:"members"`
-	Healthy   int        `json:"healthy_members"`
-	Files     int64      `json:"files"`
-	Bytes     int64      `json:"bytes"`
-	Pending   int64      `json:"pending_copies"`
-	FreeBytes int64      `json:"free_bytes"`
-	SizeBytes int64      `json:"size_bytes"`
-	Rebuild   *JobRec    `json:"rebuild,omitempty"`
+	SetID       string     `json:"set_id"`
+	Profile     string     `json:"profile"`
+	ProfileName string     `json:"profile_name"`
+	Copies      int        `json:"copies"`
+	State       string     `json:"state"`
+	Level       string     `json:"level"` // OK WARNING CRITICAL
+	Created     int64      `json:"created"`
+	Label       string     `json:"label"`
+	LastScrub   int64      `json:"last_scrub"`
+	Service     bool       `json:"service_mode"`
+	Members     []*DiskRec `json:"members"`
+	Healthy     int        `json:"healthy_members"`
+	Files       int64      `json:"files"`
+	Bytes       int64      `json:"bytes"`
+	Pending     int64      `json:"pending_copies"`
+	FreeBytes   int64      `json:"free_bytes"`
+	SizeBytes   int64      `json:"size_bytes"`
+	Rebuild     *JobRec    `json:"rebuild,omitempty"`
 }
 
 func (a *App) setMembers(setID string) []*DiskRec {
@@ -60,8 +60,10 @@ func (a *App) setMembers(setID string) []*DiskRec {
 	return out
 }
 
-func diskReadable(d *DiskRec) bool { return d.State == "ONLINE" || d.State == "SUSPECT" || d.State == "REBUILDING" }
-func diskHealthy(d *DiskRec) bool  { return d.State == "ONLINE" || d.State == "SUSPECT" }
+func diskReadable(d *DiskRec) bool {
+	return d.State == "ONLINE" || d.State == "SUSPECT" || d.State == "REBUILDING"
+}
+func diskHealthy(d *DiskRec) bool { return d.State == "ONLINE" || d.State == "SUSPECT" }
 
 func (a *App) GetSet(id string) (*SetRec, error) {
 	var s SetRec

@@ -21,46 +21,46 @@ import (
 )
 
 var (
-	ErrNoSet     = errors.New("no healthy set with the required protection profile and free space is available")
-	ErrNotFound  = errors.New("file not found")
-	ErrNoCopy    = errors.New("no readable copy: all disks holding this file are offline")
-	ErrReadOnly  = errors.New("archive is read-only right now")
+	ErrNoSet    = errors.New("no healthy set with the required protection profile and free space is available")
+	ErrNotFound = errors.New("file not found")
+	ErrNoCopy   = errors.New("no readable copy: all disks holding this file are offline")
+	ErrReadOnly = errors.New("archive is read-only right now")
 )
 
 type FileRec struct {
-	ID         string            `json:"id"`
-	Logical    string            `json:"logical"`
-	SetID      string            `json:"set_id"`
-	RelPath    string            `json:"path"`
-	Name       string            `json:"name"`
-	OrigName   string            `json:"orig_name"`
-	Project    string            `json:"project"`
-	DocType    string            `json:"doctype"`
-	Ext        string            `json:"ext"`
-	Size       int64             `json:"size"`
-	PlainSize  int64             `json:"plain_size"`
-	SHA256     string            `json:"sha256"`
-	PlainSHA   string            `json:"plain_sha256"`
-	Mime       string            `json:"mime"`
-	AcqDate    string            `json:"acq_date"`
-	UploadTS   int64             `json:"upload_ts"`
-	UploadedBy string            `json:"uploaded_by"`
-	Device     string            `json:"device"`
-	Point      string            `json:"point"`
-	EventNo    string            `json:"event_no"`
-	Description string           `json:"description"`
-	Tags       []string          `json:"tags"`
-	Enc        bool              `json:"encrypted"`
-	Version    int               `json:"version"`
-	Current    bool              `json:"is_current"`
-	DupOf      string            `json:"duplicate_of"`
-	Deleted    bool              `json:"deleted"`
-	DeletedAt  int64             `json:"deleted_at"`
-	Meta       map[string]string `json:"meta"`
-	Source     string            `json:"source"`
-	State      string            `json:"state"`
-	Unchanged  bool              `json:"unchanged,omitempty"`
-	Copies     []CopyRec         `json:"copies,omitempty"`
+	ID          string            `json:"id"`
+	Logical     string            `json:"logical"`
+	SetID       string            `json:"set_id"`
+	RelPath     string            `json:"path"`
+	Name        string            `json:"name"`
+	OrigName    string            `json:"orig_name"`
+	Project     string            `json:"project"`
+	DocType     string            `json:"doctype"`
+	Ext         string            `json:"ext"`
+	Size        int64             `json:"size"`
+	PlainSize   int64             `json:"plain_size"`
+	SHA256      string            `json:"sha256"`
+	PlainSHA    string            `json:"plain_sha256"`
+	Mime        string            `json:"mime"`
+	AcqDate     string            `json:"acq_date"`
+	UploadTS    int64             `json:"upload_ts"`
+	UploadedBy  string            `json:"uploaded_by"`
+	Device      string            `json:"device"`
+	Point       string            `json:"point"`
+	EventNo     string            `json:"event_no"`
+	Description string            `json:"description"`
+	Tags        []string          `json:"tags"`
+	Enc         bool              `json:"encrypted"`
+	Version     int               `json:"version"`
+	Current     bool              `json:"is_current"`
+	DupOf       string            `json:"duplicate_of"`
+	Deleted     bool              `json:"deleted"`
+	DeletedAt   int64             `json:"deleted_at"`
+	Meta        map[string]string `json:"meta"`
+	Source      string            `json:"source"`
+	State       string            `json:"state"`
+	Unchanged   bool              `json:"unchanged,omitempty"`
+	Copies      []CopyRec         `json:"copies,omitempty"`
 }
 
 type CopyRec struct {
@@ -659,7 +659,11 @@ type countReader struct {
 	n int64
 }
 
-func (c *countReader) Read(p []byte) (int, error) { n, err := c.r.Read(p); c.n += int64(n); return n, err }
+func (c *countReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
+}
 
 func mergeMeta(a, b map[string]string) map[string]string {
 	out := map[string]string{}

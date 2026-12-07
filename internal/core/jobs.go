@@ -301,7 +301,7 @@ func (a *App) copyVerified(ctx context.Context, src, dstRoot, rel, tmpID, wantSH
 
 type pendingFile struct {
 	ID, Rel, SHA string
-	Size       int64
+	Size         int64
 }
 
 func (a *App) pendingFor(setID, target string, checkExist bool, root string) []pendingFile {

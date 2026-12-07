@@ -19,21 +19,21 @@ const FormatVersion = 1
 // DiskMeta is the content of _ARCHIVE/disk.json. A disk is understood from
 // this file alone, so it can be moved to any slot or any server.
 type DiskMeta struct {
-	FormatVersion int    `json:"format_version"`
-	DiskID        string `json:"disk_id"`
-	Serial        string `json:"serial"`
-	Model         string `json:"model"`
-	SizeBytes     uint64 `json:"size_bytes"`
-	SetID         string `json:"set_id"`
-	Role          string `json:"role"` // A, B, C, spare, free
-	Profile       string `json:"profile"`
-	Generation    int64  `json:"generation"`
-	OwnerNode     string `json:"owner_node"`
-	Epoch         int64  `json:"epoch"`
-	Created       string `json:"created"`
-	Software      string `json:"software"`
-	Label         string `json:"label"`
-	EncMode       string `json:"enc_mode"`
+	FormatVersion int      `json:"format_version"`
+	DiskID        string   `json:"disk_id"`
+	Serial        string   `json:"serial"`
+	Model         string   `json:"model"`
+	SizeBytes     uint64   `json:"size_bytes"`
+	SetID         string   `json:"set_id"`
+	Role          string   `json:"role"` // A, B, C, spare, free
+	Profile       string   `json:"profile"`
+	Generation    int64    `json:"generation"`
+	OwnerNode     string   `json:"owner_node"`
+	Epoch         int64    `json:"epoch"`
+	Created       string   `json:"created"`
+	Software      string   `json:"software"`
+	Label         string   `json:"label"`
+	EncMode       string   `json:"enc_mode"`
 	SetMembers    []string `json:"set_members,omitempty"`
 }
 
@@ -141,15 +141,15 @@ func InitDiskDir(root string, m *DiskMeta) error {
 
 // Candidate is a directory that may be, or may become, an archive disk.
 type Candidate struct {
-	Path        string    `json:"path"`
-	Meta        *DiskMeta `json:"meta,omitempty"`
-	Total       uint64    `json:"total_bytes"`
-	Free        uint64    `json:"free_bytes"`
-	Mounted     bool      `json:"is_mount_point"`
-	Empty       bool      `json:"empty"`
-	Known       bool      `json:"known"`
-	HasForeign  bool      `json:"has_foreign_data"`
-	Bay         int       `json:"bay"`
+	Path       string    `json:"path"`
+	Meta       *DiskMeta `json:"meta,omitempty"`
+	Total      uint64    `json:"total_bytes"`
+	Free       uint64    `json:"free_bytes"`
+	Mounted    bool      `json:"is_mount_point"`
+	Empty      bool      `json:"empty"`
+	Known      bool      `json:"known"`
+	HasForeign bool      `json:"has_foreign_data"`
+	Bay        int       `json:"bay"`
 }
 
 var bayRe = regexp.MustCompile(`(?i)(?:bay|slot|disk)[-_]?(\d+)`)
@@ -216,7 +216,7 @@ func (a *App) nextDiskID() string {
 // InitDiskReq is the admin request to turn a blank directory into an archive disk.
 type InitDiskReq struct {
 	Path    string `json:"path"`
-	Role    string `json:"role"` // free or spare
+	Role    string `json:"role"`    // free or spare
 	Confirm string `json:"confirm"` // required if the directory has other data: must equal "FORMAT <last 4 of path>"
 	Serial  string `json:"serial"`
 	Model   string `json:"model"`

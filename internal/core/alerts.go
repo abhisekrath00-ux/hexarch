@@ -145,7 +145,7 @@ func (a *App) alertLoop(ctx context.Context) {
 func (a *App) repeatAlerts() {
 	rep := int64(a.DB.SettingInt("alert_repeat_minutes")) * 60
 	esc := int64(a.DB.SettingInt("alert_escalate_minutes")) * 60
-	rows, err := a.DB.Query(`SELECT `+alertCols+`, last_notified FROM alerts WHERE state='open' AND level='CRITICAL'`)
+	rows, err := a.DB.Query(`SELECT ` + alertCols + `, last_notified FROM alerts WHERE state='open' AND level='CRITICAL'`)
 	if err != nil {
 		return
 	}
@@ -285,7 +285,7 @@ func berOID(oid []int) []byte {
 
 // BuildSNMPTrap builds an SNMPv2c trap PDU. OID 1.3.6.1.4.1.99999 is a private placeholder enterprise arc.
 func BuildSNMPTrap(community, msg string) []byte {
-	sysUp := ber(0x30, append(berOID([]int{1, 3, 6, 1, 2, 1, 1, 3, 0}), ber(0x43, berInt(int64(time.Now().Unix()%1000000))[2:])...))
+	sysUp := ber(0x30, append(berOID([]int{1, 3, 6, 1, 2, 1, 1, 3, 0}), ber(0x43, berInt(int64(time.Now().Unix() % 1000000))[2:])...))
 	trapOID := ber(0x30, append(berOID([]int{1, 3, 6, 1, 6, 3, 1, 1, 4, 1, 0}), berOID([]int{1, 3, 6, 1, 4, 1, 99999, 1, 1})...))
 	text := ber(0x30, append(berOID([]int{1, 3, 6, 1, 4, 1, 99999, 1, 2}), ber(0x04, []byte(msg))...))
 	vbs := ber(0x30, bytes.Join([][]byte{sysUp, trapOID, text}, nil))

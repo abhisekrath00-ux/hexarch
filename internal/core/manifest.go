@@ -122,14 +122,14 @@ func readManifests(root string) ([]ManLine, error) {
 
 // RebuildReport describes a catalog rebuild.
 type RebuildReport struct {
-	Disks      int      `json:"disks"`
-	Lines      int      `json:"manifest_lines"`
-	Files      int      `json:"files"`
-	Applied    int      `json:"applied"`
-	MaxSeq     int64    `json:"max_seq"`
-	Missing    int      `json:"missing_on_disk"`
-	Orphans    int      `json:"orphans"`
-	Errors     []string `json:"errors,omitempty"`
+	Disks   int      `json:"disks"`
+	Lines   int      `json:"manifest_lines"`
+	Files   int      `json:"files"`
+	Applied int      `json:"applied"`
+	MaxSeq  int64    `json:"max_seq"`
+	Missing int      `json:"missing_on_disk"`
+	Orphans int      `json:"orphans"`
+	Errors  []string `json:"errors,omitempty"`
 }
 
 // ReplayManifests applies manifest lines newer than the catalog's own sequence
@@ -137,7 +137,10 @@ type RebuildReport struct {
 // empty catalog) and for catch-up after a takeover.
 func (a *App) ReplayManifests(afterSeq int64, disks []*DiskRec) (*RebuildReport, error) {
 	rep := &RebuildReport{}
-	type key struct{ seq int64; id, op string }
+	type key struct {
+		seq    int64
+		id, op string
+	}
 	seen := map[key]bool{}
 	var all []ManLine
 	where := map[string][]string{} // file id -> disk ids that listed it

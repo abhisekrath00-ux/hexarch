@@ -3,8 +3,8 @@ package core
 import (
 	"encoding/json"
 	"image"
-	"image/jpeg"
 	_ "image/gif"
+	"image/jpeg"
 	_ "image/png"
 	"mime"
 	"os"
