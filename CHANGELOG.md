@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.0
+- Algorithm suites for encryption at rest (off by default, chosen on the Encryption page): AES-256-GCM (default), XChaCha20-Poly1305, and two post-quantum hybrid suites (X25519 + ML-KEM-768 key wrapping, FIPS 203, from the Go standard library). Hybrid suites encrypt with public keys only, so uploads work while the key ring is locked. New API: PUT /keys/suite.
+- Fix: the free offline decrypt tool promised in the docs did not exist. `hexarch decrypt -in FILE_OR_FOLDER -out OUT` now works with no server or database (password or shares).
+- BitLocker management from the dashboard on Windows hosts (manage-bde): status, turn on, lock, unlock, store recovery key. Typed confirmations, live-set lock warning, key escrow before turn-on. On Linux it explains what is not possible.
+- Not built: ML-DSA signatures (not in the Go standard library; see SECURITY.md).
+- Tested: suites round trip, tamper and truncation, hybrid while locked, password change keeps post-quantum keys, decrypt tool on a lab disk, GUI in headless Chrome, BitLocker logic with a simulated manage-bde. Not tested: real Windows and BitLocker.
+
 ## 1.7.0
 - Encryption page is now a full setup from the browser: set a password (or split key), choose "encrypt all new files", change the password later, download the key ring backup, see how many files are encrypted. Encryption stays off by default.
 - New API: GET /keys/overview, PUT /keys/default, POST /keys/passphrase, GET /keys/backup.

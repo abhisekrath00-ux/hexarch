@@ -24,7 +24,7 @@ import (
 	"github.com/hexmon/hexarch/web"
 )
 
-var version = "1.7.0"
+var version = "1.8.0"
 
 // stopCh lets the Windows service wrapper ask serve to shut down.
 var stopCh = make(chan struct{})
@@ -46,6 +46,10 @@ func main() {
 	}
 	if cmd == "bench" {
 		bench(os.Args[2:])
+		return
+	}
+	if cmd == "decrypt" {
+		runDecrypt(os.Args[2:])
 		return
 	}
 	if cmd == "import" {

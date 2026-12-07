@@ -18,7 +18,7 @@ import (
 )
 
 // Version is set at build time with -ldflags.
-var Version = "1.7.0"
+var Version = "1.8.0"
 
 var ErrStandby = errors.New("this node is in standby: disks are offline here. Take over first (HA page)")
 var ErrFrozen = errors.New("writes are frozen")

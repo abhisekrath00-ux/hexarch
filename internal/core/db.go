@@ -166,6 +166,7 @@ var Defaults = map[string]string{
 	"web_min_tls":                    "1.3",
 	"ingest_min_tls":                 "1.2",
 	"encryption_mode":                "M0",
+	"encryption_suite":               "aes256gcm",
 	"pull_guard_rejoin_minutes":      "10",
 	"missing_grace_seconds":          "600",
 	"fill_limit_pct":                 "90",

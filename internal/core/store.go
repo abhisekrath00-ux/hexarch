@@ -540,9 +540,16 @@ func (a *App) putOnce(req PutReq, excl map[string]bool, notes *[]string) (*FileR
 	profile, encrypt, tmplName, _ := a.Resolve(req.Project, doctype, ext, req.Endpoint, req.Tags)
 	var dk []byte
 	var keyID [8]byte
+	var suite string
+	var pqcPub *crypto.PQCKeys
 	if encrypt {
 		var err error
-		dk, keyID, err = a.dataKey()
+		suite = a.EncryptionSuite()
+		if crypto.IsHybrid(suite) {
+			pqcPub, keyID, err = a.pqcPublic()
+		} else {
+			dk, keyID, err = a.dataKey()
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -642,7 +649,11 @@ func (a *App) putOnce(req PutReq, excl map[string]bool, notes *[]string) (*FileR
 	src := io.TeeReader(io.TeeReader(req.Body, plainH), cap)
 	counter := &countReader{r: src}
 	if encrypt {
-		plainN, err = crypto.Encrypt(bw, counter, keyID, dk)
+		if suite == crypto.SuiteAESGCM || suite == "" {
+			plainN, err = crypto.Encrypt(bw, counter, keyID, dk)
+		} else {
+			plainN, err = crypto.EncryptSuite(bw, counter, suite, keyID, dk, pqcPub)
+		}
 	} else {
 		plainN, err = io.Copy(bw, counter)
 	}
@@ -986,6 +997,7 @@ type ReadHandle struct {
 	pos   int64
 	size  int64
 	dk    []byte
+	priv  *crypto.HybridPriv
 }
 
 func (h *ReadHandle) Size() int64 { return h.size }
@@ -1025,7 +1037,7 @@ func (h *ReadHandle) open(from int) error {
 		var rs io.ReadSeeker = f
 		size := st.Size()
 		if h.File.Enc {
-			r, err := crypto.NewReader(f, st.Size(), h.dk)
+			r, err := crypto.NewReaderKeys(f, st.Size(), h.dk, h.priv)
 			if err != nil {
 				f.Close()
 				if errors.Is(err, crypto.ErrLocked) {
@@ -1097,6 +1109,9 @@ func (a *App) OpenFile(id string) (*ReadHandle, error) {
 			return nil, err
 		}
 		h.dk = dk
+		if p, err := a.pqcPriv(dk); err == nil {
+			h.priv = p
+		}
 	}
 	if err := h.open(0); err != nil {
 		return nil, err

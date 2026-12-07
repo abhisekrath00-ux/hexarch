@@ -1065,6 +1065,56 @@ func (s *Server) table() []Route {
 		c.W.Write(b)
 	})
 	add("POST", "/keys/lock", Admin, "Encryption", "Lock the key ring (encrypted files become unreadable until unlock).", func(c *Ctx) { a.LockKeys(c.uname()); c.done() })
+	add("GET", "/bitlocker/status", Admin, "Encryption", "BitLocker status per disk (Windows host: manage-bde). On other hosts it says what is not possible.", func(c *Ctx) { c.ok(a.BitLockerStatus()) })
+	add("POST", "/bitlocker/{id}/enable", Admin, "Encryption", "Turn BitLocker on for a disk (Windows host). Needs an unlocked key ring and the confirmation text ENABLE <disk>. The recovery password is stored sealed.", func(c *Ctx) {
+		var b core.BitLockerReq
+		if !c.in(&b) {
+			return
+		}
+		if err := a.BitLockerEnable(c.id(), b, c.uname()); err != nil {
+			c.bad(err)
+			return
+		}
+		c.done()
+	}, "", "{confirm: \"ENABLE <disk>\"}")
+	add("POST", "/bitlocker/{id}/lock", Admin, "Encryption", "Lock a disk (Windows host). Needs the confirmation text LOCK <disk>. A disk of a live set also needs ack_live_set and a stored recovery key.", func(c *Ctx) {
+		var b core.BitLockerReq
+		if !c.in(&b) {
+			return
+		}
+		if err := a.BitLockerLock(c.id(), b, c.uname()); err != nil {
+			c.bad(err)
+			return
+		}
+		c.done()
+	}, "", "{confirm: \"LOCK <disk>\", ack_live_set}")
+	add("POST", "/bitlocker/{id}/unlock", Admin, "Encryption", "Unlock a disk with the stored recovery password (Windows host, key ring unlocked).", func(c *Ctx) {
+		if err := a.BitLockerUnlock(c.id(), c.uname()); err != nil {
+			c.bad(err)
+			return
+		}
+		c.done()
+	})
+	add("POST", "/bitlocker/{id}/import-key", Admin, "Encryption", "Read the recovery password of an already protected volume and store it sealed (Windows host).", func(c *Ctx) {
+		if err := a.BitLockerImportKey(c.id(), c.uname()); err != nil {
+			c.bad(err)
+			return
+		}
+		c.done()
+	})
+	add("PUT", "/keys/suite", Admin, "Encryption", "Choose the algorithm suite for new encrypted files: aes256gcm (default), xchacha20, hybrid-pqc (X25519 + ML-KEM-768 key wrapping, AES-256-GCM) or hybrid-pqc-xc. Needs an unlocked key ring.", func(c *Ctx) {
+		var b struct {
+			Suite string `json:"suite"`
+		}
+		if !c.in(&b) {
+			return
+		}
+		if err := a.SetEncryptionSuite(b.Suite, c.uname()); err != nil {
+			c.bad(err)
+			return
+		}
+		c.done()
+	}, "", "{suite}")
 	add("GET", "/bitlocker", Admin, "Encryption", "Which disks have a stored BitLocker recovery key.", func(c *Ctx) { c.ok(a.BitLockerStored()) })
 	add("PUT", "/bitlocker/{id}", Admin, "Encryption", "Store a BitLocker recovery key for a disk (encrypted at rest).", func(c *Ctx) {
 		var b struct {

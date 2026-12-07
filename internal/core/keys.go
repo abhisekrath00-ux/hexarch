@@ -176,7 +176,73 @@ func (a *App) EncryptionOverview() map[string]any {
 			pol = append(pol, p.Name)
 		}
 	}
-	return map[string]any{"status": a.KeyStatus(), "encrypt_all_new": a.EncryptionDefault(), "policies": pol, "encrypted_files": enc, "total_files": total}
+	a.mu.RLock()
+	pqc := a.keyring != nil && a.keyring.PQC != nil
+	a.mu.RUnlock()
+	return map[string]any{"suite": a.EncryptionSuite(), "pqc_keys": pqc, "suites": crypto.Suites, "status": a.KeyStatus(), "encrypt_all_new": a.EncryptionDefault(), "policies": pol, "encrypted_files": enc, "total_files": total}
+}
+
+// EncryptionSuite is the algorithm suite used for new encrypted files.
+func (a *App) EncryptionSuite() string {
+	s := a.DB.Setting("encryption_suite")
+	if !crypto.ValidSuite(s) {
+		return crypto.SuiteAESGCM
+	}
+	return s
+}
+
+// pqcPublic returns the hybrid public keys and key id. It works while the key ring is locked.
+func (a *App) pqcPublic() (*crypto.PQCKeys, [8]byte, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	var id [8]byte
+	if a.keyring == nil || a.keyring.PQC == nil {
+		return nil, id, errors.New("post-quantum keys are not set up: choose the suite on the Encryption page first")
+	}
+	id, _ = a.keyring.ID()
+	return a.keyring.PQC, id, nil
+}
+
+// pqcPriv unseals the hybrid secret keys with the data key (key ring must be unlocked).
+func (a *App) pqcPriv(dk []byte) (*crypto.HybridPriv, error) {
+	a.mu.RLock()
+	kr := a.keyring
+	a.mu.RUnlock()
+	if kr == nil || kr.PQC == nil {
+		return nil, errors.New("this key ring has no post-quantum keys")
+	}
+	return kr.PQC.Priv(dk)
+}
+
+// SetEncryptionSuite picks the suite for new files. The key ring must be unlocked. Hybrid suites create the
+// post-quantum key pair on first use. Files already stored keep their suite and stay readable.
+func (a *App) SetEncryptionSuite(suite, user string) error {
+	if !crypto.ValidSuite(suite) {
+		return errors.New("unknown suite")
+	}
+	dk, _, err := a.dataKey()
+	if err != nil {
+		return errors.New("set up the key ring and unlock it first")
+	}
+	if crypto.IsHybrid(suite) {
+		a.mu.Lock()
+		if a.keyring.PQC == nil {
+			p, err := crypto.NewPQCKeys(dk)
+			if err != nil {
+				a.mu.Unlock()
+				return err
+			}
+			nk := *a.keyring
+			nk.PQC = p
+			a.keyring = &nk
+			a.DB.SetMeta("keyring", string(nk.JSON()))
+		}
+		a.mu.Unlock()
+		a.writeKeyringToDisks()
+	}
+	a.DB.SetSetting("encryption_suite", suite)
+	a.Audit(user, "", "keys.suite", suite, "ok", "suite for new files")
+	return nil
 }
 
 func (a *App) LockKeys(user string) {

@@ -164,6 +164,8 @@ func ParseHeader(b []byte) (*Header, error) {
 // Reader decrypts on the fly and supports random access (io.ReadSeeker).
 type Reader struct {
 	r        io.ReaderAt
+	hdr      int64
+	plen     int
 	gcm      cipher.AEAD
 	prefix   []byte
 	cs       int64
@@ -176,8 +178,24 @@ type Reader struct {
 
 // NewReader opens an encrypted stream. dk is the data key whose id must match.
 func NewReader(r io.ReaderAt, size int64, dk []byte) (*Reader, error) {
-	if len(dk) != 32 {
+	return NewReaderKeys(r, size, dk, nil)
+}
+
+// NewReaderKeys opens version 1 and version 2 files. priv is needed for the hybrid post-quantum suites.
+func NewReaderKeys(r io.ReaderAt, size int64, dk []byte, priv *HybridPriv) (*Reader, error) {
+	if len(dk) != 32 && priv == nil {
 		return nil, ErrLocked
+	}
+	var vb [5]byte
+	if _, err := r.ReadAt(vb[:], 0); err != nil {
+		return nil, err
+	}
+	if string(vb[:4]) == magic && vb[4] == 2 {
+		aead, prefix, plen, shift, hs, _, err := openV2(r, dk, priv)
+		if err != nil {
+			return nil, err
+		}
+		return newReader(r, size, aead, prefix, plen, shift, hs)
 	}
 	hb := make([]byte, HeaderSize)
 	if _, err := r.ReadAt(hb, 0); err != nil {
@@ -199,8 +217,12 @@ func NewReader(r io.ReaderAt, size int64, dk []byte) (*Reader, error) {
 	if err != nil {
 		return nil, err
 	}
-	cs := int64(1) << h.ChunkShift
-	body := size - HeaderSize
+	return newReader(r, size, gcm, h.NoncePref, 4, h.ChunkShift, HeaderSize)
+}
+
+func newReader(r io.ReaderAt, size int64, gcm cipher.AEAD, prefix []byte, plen int, shift uint8, hdr int64) (*Reader, error) {
+	cs := int64(1) << shift
+	body := size - hdr
 	if body < tagSize {
 		return nil, errors.New("encrypted file truncated")
 	}
@@ -216,7 +238,7 @@ func NewReader(r io.ReaderAt, size int64, dk []byte) (*Reader, error) {
 		}
 		plain = full*cs + (rem - tagSize)
 	}
-	return &Reader{r: r, gcm: gcm, prefix: h.NoncePref, cs: cs, encSize: size, plain: plain, cacheIdx: -1}, nil
+	return &Reader{r: r, hdr: hdr, plen: plen, gcm: gcm, prefix: prefix, cs: cs, encSize: size, plain: plain, cacheIdx: -1}, nil
 }
 
 // Size is the plaintext size.
@@ -226,7 +248,7 @@ func (r *Reader) loadChunk(idx int64) error {
 	if idx == r.cacheIdx {
 		return nil
 	}
-	start := int64(HeaderSize) + idx*(r.cs+tagSize)
+	start := r.hdr + idx*(r.cs+tagSize)
 	end := start + r.cs + tagSize
 	if end > r.encSize {
 		end = r.encSize
@@ -236,7 +258,7 @@ func (r *Reader) loadChunk(idx int64) error {
 		return err
 	}
 	last := end == r.encSize
-	pt, err := r.gcm.Open(nil, chunkNonce(r.prefix, uint64(idx)), buf, aad(last))
+	pt, err := r.gcm.Open(nil, nonceFor(r.prefix, r.plen, uint64(idx), r.gcm.NonceSize()), buf, aad(last))
 	if err != nil {
 		return ErrBadKey
 	}
@@ -286,15 +308,16 @@ func (r *Reader) Seek(off int64, whence int) (int64, error) {
 // reconstructed from Shamir shares. The same JSON is written to every disk so
 // a disk can be decrypted with only this file, the free decrypt tool and the key.
 type Keyring struct {
-	Version   int    `json:"version"`
-	KeyID     string `json:"key_id"` // hex of 8 bytes
-	Mode      string `json:"mode"`   // "passphrase" or "shamir"
-	Salt      string `json:"salt,omitempty"`
-	N         int    `json:"scrypt_n,omitempty"`
-	K         int    `json:"k,omitempty"`
-	Shares    int    `json:"shares,omitempty"`
-	WrappedDK string `json:"wrapped_dk"`
-	Created   string `json:"created"`
+	Version   int      `json:"version"`
+	KeyID     string   `json:"key_id"` // hex of 8 bytes
+	Mode      string   `json:"mode"`   // "passphrase" or "shamir"
+	Salt      string   `json:"salt,omitempty"`
+	N         int      `json:"scrypt_n,omitempty"`
+	K         int      `json:"k,omitempty"`
+	Shares    int      `json:"shares,omitempty"`
+	WrappedDK string   `json:"wrapped_dk"`
+	Created   string   `json:"created"`
+	PQC       *PQCKeys `json:"pqc,omitempty"`
 }
 
 func (k *Keyring) ID() ([8]byte, error) {
