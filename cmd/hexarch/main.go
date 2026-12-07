@@ -33,6 +33,10 @@ func main() {
 		return
 	}
 	cmd := os.Args[1]
+	if cmd == "lab" {
+		lab(os.Args[2:])
+		return
+	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	cfgPath := fs.String("config", envOr("HEXARCH_CONFIG", defaultConfig), "config file")
 	fs.Parse(os.Args[2:])
