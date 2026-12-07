@@ -85,15 +85,15 @@ func (a *App) CheckPasswordPolicy(pw string) error {
 	return nil
 }
 
-func validRole(r string) bool { return r == "admin" || r == "standard" || r == "auditor" }
+func (a *App) validRole(r string) bool { _, err := a.GetRole(r); return err == nil }
 
 func (a *App) CreateUser(name, full, pw, role, email string, mustChange bool) (*User, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || strings.ContainsAny(name, " /\\:") {
 		return nil, errors.New("invalid user name")
 	}
-	if !validRole(role) {
-		return nil, errors.New("role must be admin, standard or auditor")
+	if !a.validRole(role) {
+		return nil, errors.New("unknown role")
 	}
 	if err := a.CheckPasswordPolicy(pw); err != nil {
 		return nil, err
@@ -260,7 +260,7 @@ func (a *App) ChangePassword(uid int64, old, nw string, requireOld bool) error {
 
 func (a *App) UpdateUser(id int64, role, full, email string, disabled *bool) error {
 	if role != "" {
-		if !validRole(role) {
+		if !a.validRole(role) {
 			return errors.New("bad role")
 		}
 		u, _ := a.GetUser(id)
@@ -343,8 +343,11 @@ func (a *App) DeleteAPIToken(uid, id int64) {
 
 // CanRead reports whether the user may see files of the project.
 func (a *App) CanRead(u *User, project string) bool {
-	if u.Role == "admin" || u.Role == "auditor" {
+	if a.Has(u, "files.read_all") || a.Has(u, "files.write_all") {
 		return true
+	}
+	if !a.Has(u, "files.read") {
+		return false
 	}
 	var lvl string
 	if err := a.DB.QueryRow(`SELECT level FROM grants WHERE user_id=? AND project=?`, u.ID, project).Scan(&lvl); err == nil {
@@ -354,10 +357,10 @@ func (a *App) CanRead(u *User, project string) bool {
 }
 
 func (a *App) CanWrite(u *User, project string) bool {
-	if u.Role == "admin" {
+	if a.Has(u, "files.write_all") {
 		return true
 	}
-	if u.Role == "auditor" {
+	if !a.Has(u, "files.write") {
 		return false
 	}
 	var lvl string

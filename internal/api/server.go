@@ -127,22 +127,9 @@ func (s *Server) serve(rt Route, w http.ResponseWriter, r *http.Request) {
 			jerr(w, 403, "password change required")
 			return
 		}
-		switch rt.Role {
-		case Admin:
-			if u.Role != "admin" {
-				jerr(w, 403, "administrator role required")
-				return
-			}
-		case Write:
-			if u.Role == "auditor" {
-				jerr(w, 403, "auditors have read-only access")
-				return
-			}
-		case Auditor:
-			if u.Role == "standard" {
-				jerr(w, 403, "auditor or administrator role required")
-				return
-			}
+		if need := permFor(rt); need != "" && !s.App.Has(u, need) {
+			jerr(w, 403, "permission required: "+need)
+			return
 		}
 	}
 	rt.H(c)
@@ -219,4 +206,32 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func jerr(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]any{"error": msg, "status": code})
+}
+
+// permFor maps a route to the permission it needs. Any-level routes need none.
+func permFor(rt Route) string {
+	switch rt.Role {
+	case Write:
+		return "files.write"
+	case Auditor:
+		return "audit.read"
+	case Admin:
+		p := strings.TrimPrefix(rt.Path, "/api/v1")
+		switch {
+		case strings.HasPrefix(p, "/users"):
+			return "users.manage"
+		case strings.HasPrefix(p, "/roles"), strings.HasPrefix(p, "/permissions"):
+			return "roles.manage"
+		case strings.HasPrefix(p, "/disks"), strings.HasPrefix(p, "/sets"), strings.HasPrefix(p, "/enclosure"), strings.HasPrefix(p, "/jobs"), strings.HasPrefix(p, "/array"), strings.HasPrefix(p, "/scrub"), strings.HasPrefix(p, "/storage"):
+			return "storage.manage"
+		case strings.HasPrefix(p, "/ha"):
+			return "ha.manage"
+		case strings.HasPrefix(p, "/keys"), strings.HasPrefix(p, "/bitlocker"):
+			return "keys.manage"
+		case strings.HasPrefix(p, "/files"), strings.HasPrefix(p, "/trash"):
+			return "files.delete"
+		}
+		return "config.manage"
+	}
+	return ""
 }

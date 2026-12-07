@@ -89,7 +89,7 @@ func (s *Server) table() []Route {
 		c.done()
 	})
 	add("GET", "/me", Any, "Auth", "The signed-in user, their grants and the server version.", func(c *Ctx) {
-		c.ok(map[string]any{"user": c.User, "grants": a.Grants(c.User.ID), "version": s.Version, "node": a.Cfg.NodeID, "org": a.DB.Setting("org_name")})
+		c.ok(map[string]any{"user": c.User, "grants": a.Grants(c.User.ID), "permissions": a.PermsOf(c.User), "version": s.Version, "node": a.Cfg.NodeID, "org": a.DB.Setting("org_name")})
 	})
 	add("POST", "/me/password", Any, "Auth", "Change own password.", func(c *Ctx) {
 		var b struct {
@@ -510,7 +510,7 @@ func (s *Server) table() []Route {
 		}
 		a.Audit(c.uname(), c.ip(), "user.create", b.Name, "ok", b.Role)
 		c.ok(u)
-	}, "", "{name, full_name, password, role: admin|standard|auditor, email}")
+	}, "", "{name, full_name, password, role: any role name from GET /roles, email}")
 	add("PUT", "/users/{id}", Admin, "Users", "Change role, name, e-mail or disable a user.", func(c *Ctx) {
 		var b struct {
 			Role     string `json:"role"`
@@ -570,6 +570,52 @@ func (s *Server) table() []Route {
 		a.Audit(c.uname(), c.ip(), "grant.set", c.id(), "ok", b.Project+"="+b.Level)
 		c.done()
 	}, "", "{project, level}")
+
+	add("GET", "/permissions", Admin, "Users", "Catalog of permissions a role can hold.", func(c *Ctx) { c.ok(core.Permissions) })
+	add("GET", "/roles", Any, "Users", "List roles with their permissions and user counts.", func(c *Ctx) { c.ok(a.ListRoles()) })
+	add("POST", "/roles", Admin, "Users", "Create or update a custom role. Built-in roles (admin, standard, auditor) are fixed.", func(c *Ctx) {
+		var b struct {
+			Name        string   `json:"name"`
+			Description string   `json:"description"`
+			Permissions []string `json:"permissions"`
+		}
+		if !c.in(&b) {
+			return
+		}
+		if err := a.SaveRole(b.Name, b.Description, b.Permissions); err != nil {
+			c.bad(err)
+			return
+		}
+		a.Audit(c.uname(), c.ip(), "role.save", b.Name, "ok", strings.Join(b.Permissions, ","))
+		c.done()
+	}, "", "{name, description, permissions: [key]}")
+	add("DELETE", "/roles/{id}", Admin, "Users", "Delete a custom role that no user holds.", func(c *Ctx) {
+		if err := a.DeleteRole(c.id()); err != nil {
+			c.bad(err)
+			return
+		}
+		a.Audit(c.uname(), c.ip(), "role.delete", c.id(), "ok", "")
+		c.done()
+	})
+	add("GET", "/users/{id}/sessions", Admin, "Users", "Active sessions of a user.", func(c *Ctx) { c.ok(a.Sessions(c.num())) })
+	add("DELETE", "/users/{id}/sessions", Admin, "Users", "Force logout: end every session of a user.", func(c *Ctx) {
+		a.ForceLogout(c.num())
+		a.Audit(c.uname(), c.ip(), "user.force_logout", c.id(), "ok", "")
+		c.done()
+	})
+	add("POST", "/users/{id}/unlock", Admin, "Users", "Clear a lockout after failed logins.", func(c *Ctx) {
+		a.Unlock(c.num())
+		a.Audit(c.uname(), c.ip(), "user.unlock", c.id(), "ok", "")
+		c.done()
+	})
+	add("GET", "/users/{id}/logins", Admin, "Users", "Sign-in history (time, address, result) of a user.", func(c *Ctx) {
+		u, err := a.GetUser(c.num())
+		if err != nil {
+			jerr(c.W, 404, "no such user")
+			return
+		}
+		c.ok(a.LoginHistory(u.Name, 100))
+	})
 
 	// ---- policy / settings
 	add("GET", "/policies", Any, "Policy", "Redundancy and encryption policies.", func(c *Ctx) { c.ok(a.ListPolicies()) })

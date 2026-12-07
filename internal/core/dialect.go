@@ -19,7 +19,7 @@ var serialCol = map[string]string{
 }
 
 // upsertKey gives the conflict target for "INSERT OR REPLACE" on PostgreSQL.
-var upsertKey = map[string]string{"meta": "k", "ingest_creds": "endpoint,\"user\""}
+var upsertKey = map[string]string{"roles": "name", "meta": "k", "ingest_creds": "endpoint,\"user\""}
 
 type pgResult struct{ id int64 }
 

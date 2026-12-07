@@ -146,6 +146,7 @@ type App struct {
 	ConfigPath   string
 	activeWrites atomic.Int64
 	metaCache    sync.Map // disk root -> cachedMeta
+	permCache    sync.Map // role name -> permission set
 }
 
 type diskStat struct {
@@ -227,6 +228,7 @@ func (a *App) Go(fn func(ctx context.Context)) {
 }
 
 func (a *App) seedDefaults() {
+	a.seedRoles()
 	var n int
 	a.DB.QueryRow(`SELECT count(*) FROM templates`).Scan(&n)
 	if n == 0 {

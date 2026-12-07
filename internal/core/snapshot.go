@@ -9,7 +9,7 @@ import (
 // Config tables carried by a catalog snapshot, with their primary keys. File records are
 // not restored from snapshots: the manifests on the disks are authoritative for them.
 var snapTables = []struct{ name, pk string }{
-	{"users", "id"}, {"grants", "user_id,project"}, {"api_tokens", "id"}, {"settings", "k"}, {"policies", "id"},
+	{"roles", "name"}, {"users", "id"}, {"grants", "user_id,project"}, {"api_tokens", "id"}, {"settings", "k"}, {"policies", "id"},
 	{"templates", "id"}, {"folders", "path"}, {"bitlocker_keys", "disk_id"}, {"audit", "id"},
 	{"ingest_creds", `endpoint,"user"`}, {"saved_searches", "id"}, {"meta", "k"},
 }

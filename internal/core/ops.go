@@ -398,7 +398,7 @@ func (a *App) Search(u *User, q SearchQuery) (*SearchResult, error) {
 	if !q.AllVersions {
 		add("f.is_current=1")
 	}
-	if u.Role == "standard" {
+	if !a.Has(u, "files.read_all") && !a.Has(u, "files.write_all") {
 		projs := []string{u.Name}
 		for _, g := range a.Grants(u.ID) {
 			projs = append(projs, g.Project)
