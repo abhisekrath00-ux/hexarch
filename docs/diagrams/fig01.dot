@@ -1,0 +1,12 @@
+digraph G{rankdir=TB;fontname="Helvetica";node[shape=box,style="rounded,filled",fillcolor="#eef3f8",color="#34495e",fontname="Helvetica",fontsize=11];edge[color="#34495e",fontname="Helvetica",fontsize=9];
+subgraph cluster_f{label="Acquisition points (existing PXE network, VLAN)";style=dashed;color="#999999";a1[label="Camera / high speed\nacquisition PCs"];a2[label="Still photo PC,\nCCTV client PC"];a3[label="Analyst desktops\n(browser)"];}
+sw[label="10GbE switch (L3, VLAN)\n+ firewall",fillcolor="#fdf2d0"];
+subgraph cluster_s1{label="Server 1 (active) - Windows Server";style=filled;fillcolor="#f6f6f6";color="#34495e";
+ svc[label="ArchiveCore service\n(ingest, mirror, catalog, search,\nhealth, API, web UI)",fillcolor="#d5ecd4"];
+ ssd[label="1 TB SSD\ncatalog DB, staging, proxies, logs",shape=cylinder,fillcolor="#ffffff"];
+ hba[label="SAS HBA (IT mode, no RAID)"];}
+jbod[label="JBOD enclosure (60 slots, 30 x 18 TB)\n15 mirror pairs (A,B)  + spare slots",shape=box3d,fillcolor="#f8d7d3"];
+s2[label="Server 2 (warm standby)\ncatalog copy, same software",fillcolor="#eeeeee"];
+ext[label="External backup drive\n(catalog, config)",shape=cylinder,fillcolor="#ffffff"];
+pc[label="Any desktop PC\n(emergency: plug disk, browse folders)",fillcolor="#fdf2d0"];
+a1->sw[label="SFTP / SMB drop"];a2->sw;a3->sw[label="HTTPS"];sw->svc;svc->ssd;svc->hba;hba->jbod[label="SAS"];svc->s2[label="catalog replica",style=dashed];svc->ext[style=dashed];jbod->pc[label="one disk, NTFS",style=dotted];}

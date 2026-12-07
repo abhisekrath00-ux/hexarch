@@ -1,0 +1,8 @@
+digraph G{rankdir=TB;fontname="Helvetica";node[shape=box,style="rounded,filled",fillcolor="#eef3f8",color="#34495e",fontname="Helvetica",fontsize=10];edge[color="#34495e"];
+subgraph cluster_u{label="Interfaces";style=filled;fillcolor="#f6f6f6";web[label="Web UI (SPA, offline assets)"];cli[label="archivectl CLI\n(diag, repair, admin)"];ftp[label="SFTP/FTPS ingest\n+ SMB hot folders"];}
+api[label="API gateway: REST + range download, auth (RBAC), audit, TLS",fillcolor="#d5ecd4"];
+subgraph cluster_c{label="Core services (one Windows service, modular)";style=filled;fillcolor="#f6f6f6";
+ ing[label="Ingest\nstaging, hash, classify,\nplace"];ret[label="Retrieval\nread, failover,\nverify"];srch[label="Search\nFTS5 + trigram"];tag[label="Tags / folder\ntemplates"];ver[label="Versioning,\nduplicates"];prx[label="Proxy and\ntext extraction\nworkers"];
+ mir[label="Mirror engine\ndual write, resync,\nrebuild, scrub"];hl[label="Health monitor\nSMART, enclosure,\nUPS, temp"];al[label="Alerts,\nevent log"];job[label="Job scheduler\n(priority queues)"];}
+subgraph cluster_d{label="Storage layer";style=filled;fillcolor="#f6f6f6";cat[label="Catalog DB (SQLite WAL)\non SSD",shape=cylinder,fillcolor="#ffffff"];dm[label="Disk manager\nvolume GUID, mount points,\ndisk.json identity"];pairs[label="Mirror pairs: plain NTFS folders on disk A and disk B",fillcolor="#f8d7d3"];}
+web->api;cli->api;ftp->ing;api->ing;api->ret;api->srch;api->tag;api->ver;ing->mir;ret->mir;mir->dm;dm->pairs;ing->cat;srch->cat;tag->cat;ver->cat;prx->cat;hl->dm;hl->al;job->mir;job->prx;}

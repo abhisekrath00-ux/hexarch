@@ -1,0 +1,19 @@
+digraph G { rankdir=LR; fontname="Helvetica"; node [shape=box, style="rounded,filled", fillcolor="#eef3fa", fontname="Helvetica", fontsize=11]; edge [fontname="Helvetica", fontsize=9];
+subgraph cluster_s1 { label="Server 1: Proxmox VE host (no internet)"; style=filled; fillcolor="#f7f7f7";
+ host [label="Proxmox host\nZFS mirror on 2 SSDs (OS + VM disks)\nNUT (UPS)  |  firewall  |  offline updates"];
+ hba [label="SAS HBA (IT mode)\nPCIe passthrough to VM", fillcolor="#ffe9c7"];
+ subgraph cluster_vm { label="archive-vm (Windows Server 2022+ or Linux)"; fillcolor="#ffffff"; style=filled;
+  app [label="ArchiveCore service (Go)\nAPI + Web UI (TLS 1.3)\nIngest: SFTP x4, FTPS, SMB hot folders\nMirror engine | Rebuild | Health | Alerts"];
+  pg [label="PostgreSQL 16 (catalog + search)\nlocalhost only, TLS"];
+  vdisk [label="Virtual disks on host SSDs:\nsystem 200 GB | catalog + staging 1 TB+", shape=cylinder]; }
+}
+subgraph cluster_j { label="JBOD enclosure (SAS expander, no RAID)"; style=filled; fillcolor="#f7f7f7";
+ pairs [label="Mirror pairs P01..P15\nA and B on different backplane halves\neach disk = plain NTFS (+BitLocker option)", shape=folder, fillcolor="#dff2df"];
+ spares [label="Hot spares S1, S2 (blank)", shape=folder, fillcolor="#fff7cc"]; }
+s2 [label="Server 2: warm standby\nPostgreSQL replica, config copy", fillcolor="#f0e6f6"];
+cl [label="Cameras, CCTV PCs, users\nIngest VLAN", fillcolor="#e6f0e6"];
+bmc [label="BMC / IPMI / Redfish\n(server sensors)", fillcolor="#f0e6f6"];
+ups [label="UPS (SNMP / USB)", fillcolor="#f0e6f6"];
+al [label="Alert targets (internal only):\nSMTP, SNMP trap, syslog, SMS modem,\nenclosure LED / buzzer", fillcolor="#fde0e0"];
+cl -> app [label="HTTPS / SFTP / FTPS / SMB"]; app -> pg; app -> hba [label="raw disks, SMART, SES"]; hba -> pairs; hba -> spares;
+host -> app [label="vTPM, API (read only)", style=dashed]; app -> bmc [label="Redfish over mgmt VLAN", style=dashed]; host -> ups [style=dashed]; pg -> s2 [label="TLS replication"]; app -> al; }

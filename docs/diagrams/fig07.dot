@@ -1,0 +1,13 @@
+digraph G { rankdir=TB; fontname="Helvetica"; node [shape=box, style="rounded,filled", fillcolor="#eef3fa", fontname="Helvetica", fontsize=11]; edge [fontname="Helvetica", fontsize=9];
+det [label="DETECT\nIO error | timeout | SMART fail or warn | SES fault | disk missing | scrub hash error", fillcolor="#ffe9c7"];
+deg [label="Pair P07 = DEGRADED (survivor serves reads)\nAlert CRITICAL: pair, bay, serial, size to buy\nLED on bay | banner + alarm | email | SNMP | SMS", fillcolor="#fde0e0"];
+prot [label="Protect: new files avoid P07; survivor health check;\nrecheck every 15 min until acknowledged"];
+sp [shape=diamond, label="Spare\navailable and\nauto_spare on?", fillcolor="#fff7cc"];
+a1 [label="Auto: initialize spare S1 as P07-B\n(Disk ID, NTFS, BitLocker)"];
+a2 [label="Manual: pull failed disk (LED), insert new disk\nUI: 'Use as replacement for P07-B?'\nchecks: blank, size >= used data, typed confirm"];
+init [label="Initialize replacement\n(GPT, NTFS, disk.json, keys)"];
+reb [label="REBUILDING\ncopy by manifest from survivor, verify SHA-256\nthrottled, resumable, journal for changes", fillcolor="#dff2df"];
+bad [label="Source file fails hash?\nrestore from catalog replica or offline copy,\nelse list as UNRECOVERABLE (alert)"];
+fin [label="Delta pass + manifest compare\nPair = HEALTHY, alert cleared, report PDF", fillcolor="#dff2df"];
+rs [label="If spare used: alert 'replace failed disk,\nit becomes the new spare'", fillcolor="#fff7cc"];
+det -> deg -> prot -> sp; sp -> a1 [label="yes"]; sp -> a2 [label="no"]; a2 -> init; a1 -> reb; init -> reb; reb -> bad [style=dashed]; reb -> fin; fin -> rs [style=dashed]; }

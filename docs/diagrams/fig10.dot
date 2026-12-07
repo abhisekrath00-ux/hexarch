@@ -1,0 +1,7 @@
+digraph G { rankdir=LR; fontname="Helvetica"; node [shape=box, style="rounded,filled", fillcolor="#eef3fa", fontname="Helvetica", fontsize=11]; edge [fontname="Helvetica", fontsize=9];
+gui [label="GUI: Enclosure map\n60 bays, colour = state\nclick a bay or a Disk ID"]; map [label="Identity map\nDisk ID <-> serial <-> SAS address\n<-> enclosure bay (SES slot)"];
+led [label="Locate LED blink\n(SES) on the tray", fillcolor="#ffe9c7"]; act [label="No SES? activity-light blink:\nsequential read on that disk only", fillcolor="#ffe9c7"];
+lab [label="Printed label on tray + disk:\nDisk ID, QR, pair, role, size, serial", fillcolor="#dff2df"];
+scan [label="Scan QR at replace\n-> confirms right disk", fillcolor="#dff2df"];
+grd [label="Pull guard: wrong disk removed?\nalarm 'reinsert P07-A now'", fillcolor="#fde0e0"];
+gui -> map; map -> led; map -> act; map -> lab; lab -> scan; map -> grd; }

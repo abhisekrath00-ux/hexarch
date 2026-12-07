@@ -1,0 +1,3 @@
+digraph G{rankdir=LR;fontname="Helvetica";node[shape=ellipse,style=filled,fillcolor="#eef3f8",color="#34495e",fontname="Helvetica",fontsize=10];edge[color="#34495e",fontsize=9];
+H[label="HEALTHY\nA and B in sync",fillcolor="#d5ecd4"];D[label="DEGRADED\none disk offline/failed",fillcolor="#fdf2d0"];R[label="REBUILDING\ncopying to replacement",fillcolor="#fdf2d0"];F[label="FAILED\nboth lost",fillcolor="#f8d7d3"];S[label="RESYNC\nfinishing missed writes",fillcolor="#fdf2d0"];
+H->D[label="disk missing, IO errors,\nSMART critical"];D->S[label="same disk returns"];S->H[label="queue empty, verified"];D->R[label="replacement or spare\nassigned"];R->H[label="all files verified"];D->F[label="partner also lost"];}

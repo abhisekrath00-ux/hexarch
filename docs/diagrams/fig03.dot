@@ -1,0 +1,4 @@
+digraph G{rankdir=TB;fontname="Helvetica";node[shape=box,style="rounded,filled",fillcolor="#eef3f8",color="#34495e",fontname="Helvetica",fontsize=10];edge[color="#34495e",fontsize=9];
+in[label="1 Upload / drop\nfile arrives"];st[label="2 Staging on SSD\n(temp name, size stable)"];h[label="3 SHA-256 + classify\n(type, date, device)"];pl[label="4 Pick pair\n(space, load, policy)\nbuild path"];wa[label="5a Write to disk A\n(temp, fsync, rename)",fillcolor="#d5ecd4"];wb[label="5b Write to disk B\n(parallel)",fillcolor="#d5ecd4"];vf[label="6 Verify both\n(size, re-hash)"];cm[label="7 Commit catalog\n(one transaction)"];ack[label="8 ACK to client\n+ audit entry",fillcolor="#fdf2d0"];
+in->st->h->pl;pl->wa;pl->wb;wa->vf;wb->vf;vf->cm->ack;
+fail[label="One side fails:\nmark DEGRADED, keep copy,\nqueue resync job, alert",fillcolor="#f8d7d3"];vf->fail[style=dashed,label="mismatch / error"];}

@@ -1,0 +1,8 @@
+digraph G { rankdir=LR; fontname="Helvetica"; node [shape=box, style="rounded,filled", fillcolor="#eef3fa", fontname="Helvetica", fontsize=11]; edge [fontname="Helvetica", fontsize=9];
+in [label="Upload\n(TLS 1.3 / SFTP)"]; st [label="Staging (SSD)\nhash, probe,\nextract text + thumbs"];
+enc [label="Mode M2 only:\nchunked AES-256-GCM\n(file key per file)", fillcolor="#ffe9c7"];
+w [label="Write same bytes to A and B\n(ciphertext identical, hash of stored bytes)"];
+dA [label="Disk A (NTFS)\nM1: BitLocker", shape=folder, fillcolor="#dff2df"]; dB [label="Disk B (NTFS)\nM1: BitLocker", shape=folder, fillcolor="#dff2df"];
+kek [label="Master key (KEK)\nsplit among 3 of 5 custodians\nkeystore on SSD, wrapped", fillcolor="#fde0e0"];
+tool [label="archive-decrypt.exe\n(copy kept on every disk\nin _ARCHIVE\\tools)", fillcolor="#fff7cc"];
+in -> st -> enc -> w; w -> dA; w -> dB; kek -> enc [label="wraps file keys"]; kek -> tool [style=dashed, label="manual unlock\nfor disaster use"]; dA -> tool [style=dashed]; }

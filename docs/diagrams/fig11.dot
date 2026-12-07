@@ -1,0 +1,8 @@
+digraph G { rankdir=TB; fontname="Helvetica"; node [shape=box, style="rounded,filled", fillcolor="#eef3fa", fontname="Helvetica", fontsize=11]; edge [fontname="Helvetica", fontsize=9];
+subgraph cluster1 { label="Server 1 (ACTIVE)"; style=filled; fillcolor="#e9f5e9"; vm1 [label="archive-vm 1\nArchiveCore + PostgreSQL PRIMARY\nowns the disks (epoch 12)"]; h1 [label="HBA 1", fillcolor="#ffe9c7"]; b1 [label="BMC 1", fillcolor="#f0e6f6"]; }
+subgraph cluster2 { label="Server 2 (STANDBY)"; style=filled; fillcolor="#f7f7f7"; vm2 [label="archive-vm 2 (running)\nArchiveCore idle, disks NOT mounted\nPostgreSQL REPLICA"]; h2 [label="HBA 2", fillcolor="#ffe9c7"]; b2 [label="BMC 2", fillcolor="#f0e6f6"]; }
+j [label="Dual-path JBOD (two IO modules, two PSUs)\nSAS disks reachable from both HBAs\nONLY ONE server may mount the disks", shape=folder, fillcolor="#dff2df"];
+w [label="Witness (small PC or VM on a 3rd device)\ndecides who may take over", fillcolor="#fff7cc"];
+ip [label="Service name / IP for cameras and users\nmoves to the active VM", fillcolor="#e6f0e6"];
+vm1 -> vm2 [label="TLS streaming replication\nconfig + cert sync", style=dashed]; vm1 -> h1 -> j; vm2 -> h2 -> j [style=dashed, label="disks offline"];
+w -> vm1 [style=dotted, label="heartbeat"]; w -> vm2 [style=dotted, label="heartbeat"]; vm2 -> b1 [label="1. fence: power off Server 1\n2. promote, bump epoch to 13\n3. mount disks", color="#c00000", fontcolor="#c00000"]; ip -> vm1; }

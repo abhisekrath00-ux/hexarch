@@ -1,0 +1,8 @@
+digraph G { rankdir=LR; fontname="Helvetica"; node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11]; edge [fontname="Helvetica", fontsize=9];
+p [label="Protection profile (set in GUI)\nP1  1:1  = 2 copies (default, RFP)\nP2  1:2  = 3 copies\nP0  none = 1 copy (not advised)", fillcolor="#ffe9c7"];
+r [label="Policy rules\nby User / Document type / folder\n-> profile", fillcolor="#eef3fa"];
+pl [label="Placement picks a set of that profile", fillcolor="#eef3fa"];
+s1 [label="1:1 set: Disk A + Disk B\nsurvives 1 failure", shape=folder, fillcolor="#dff2df"];
+s2 [label="1:2 set: Disk A + B + C\nsurvives 2 failures\nmajority vote repair", shape=folder, fillcolor="#dff2df"];
+cv [label="Convert wizard\n1:1 -> 1:2 add disk C, copy\n1:2 -> 1:1 release disk C", fillcolor="#fff7cc"];
+p -> r -> pl; pl -> s1; pl -> s2; s1 -> cv [dir=both, style=dashed]; cv -> s2 [dir=both, style=dashed]; }
