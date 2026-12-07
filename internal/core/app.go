@@ -81,7 +81,7 @@ func (c *Config) Defaults() {
 		}
 	}
 	if len(c.Enclosures) == 0 {
-		c.Enclosures = []Enclosure{{ID: "E1", Name: "JBOD 1", Bays: 60, Cols: 10}}
+		c.Enclosures = []Enclosure{{ID: "E1", Name: "Exos X 5U84", Bays: 84, Cols: 14}}
 	}
 }
 
