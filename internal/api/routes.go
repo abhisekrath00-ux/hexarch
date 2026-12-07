@@ -108,7 +108,7 @@ func (s *Server) table() []Route {
 		c.done()
 	})
 	add("GET", "/me", Any, "Auth", "The signed-in user, their grants and the server version.", func(c *Ctx) {
-		c.ok(map[string]any{"user": c.User, "grants": a.Grants(c.User.ID), "permissions": a.PermsOf(c.User), "version": s.Version, "node": a.Cfg.NodeID, "org": a.DB.Setting("org_name")})
+		c.ok(map[string]any{"user": c.User, "grants": a.Grants(c.User.ID), "permissions": a.PermsOf(c.User), "version": s.Version, "node": a.Cfg.NodeID, "org": a.DB.Setting("org_name"), "database": map[bool]string{true: "postgresql", false: "sqlite"}[a.DB.PG]})
 	})
 	add("POST", "/me/password", Any, "Auth", "Change own password.", func(c *Ctx) {
 		var b struct {

@@ -1,0 +1,41 @@
+// First-run flow on an EMPTY server: weak password is blocked, admin is created, tour and checklist show.
+// Start the server with: hexarch lab -empty -listen 127.0.0.1:18081 -dir /tmp/labE
+const p = require('puppeteer-core');
+const sl = ms => new Promise(r => setTimeout(r, ms));
+const out = process.env.SHOTS || '/tmp/shots/v15';
+const URL_ = process.env.HEXARCH_URL || 'http://127.0.0.1:18081';
+let fails = 0; const chk = (n, ok) => { console.log((ok ? '[ ok ] ' : '[FAIL] ') + n); if (!ok) fails++; };
+(async () => {
+  const b = await p.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox', '--disable-gpu'], headless: 'new' });
+  const pg = await b.newPage(); await pg.setViewport({ width: 1440, height: 900 });
+  const errs = []; pg.on('pageerror', e => errs.push(e.message));
+  await pg.goto(URL_); await sl(900);
+  chk('first-run form is shown', await pg.evaluate(() => document.body.innerText.includes('Create administrator')));
+  await pg.type('input[name=org]', 'Hexmon Research');
+  await pg.type('input[name=password]', 'weakpass');
+  chk('weak password is flagged', await pg.evaluate(() => document.querySelector('#pwh').textContent.startsWith('Not strong')));
+  await pg.screenshot({ path: out + '/1-first-run-weak.png' });
+  await pg.click('input[name=password]', { clickCount: 3 }); await pg.type('input[name=password]', 'Str0ng-Archive-Pass#26');
+  chk('strong password accepted', await pg.evaluate(() => document.querySelector('#pwh').textContent === 'Strong enough.'));
+  await sl(600);
+  await pg.screenshot({ path: out + '/2-first-run-strong.png' });
+  await pg.click('button.btn.pri'); await sl(2500);
+  chk('tour opens after setup', await pg.evaluate(() => !!document.querySelector('.modal.tour')));
+  await pg.screenshot({ path: out + '/3-tour.png' });
+  await pg.click('#tn'); await sl(300); await pg.click('#tn'); await sl(300);
+  await pg.click('#tk'); await sl(400);
+  chk('lands on Getting started', await pg.evaluate(() => document.querySelector('.top h1').textContent === 'Getting started'));
+  chk('checklist shows admin step done and disks to do', await pg.evaluate(() => { const t = document.body.innerText; return t.includes('Administrator account') && t.includes('Add disks'); }));
+  await pg.screenshot({ path: out + '/4-getting-started.png' });
+  await pg.evaluate(() => document.querySelector('.nav a[data-p=sets]').click()); await sl(1200);
+  await pg.click('#hp'); await sl(500);
+  chk('page help opens', await pg.evaluate(() => document.querySelector('.modal').innerText.includes('A set is a group of disks')));
+  await pg.screenshot({ path: out + '/5-help.png' });
+  await pg.evaluate(() => document.querySelector('.modal').remove());
+  await pg.evaluate(() => document.querySelector('.nav a[data-p=guides]').click()); await sl(1000);
+  chk('guides page shows role guides', await pg.evaluate(() => /standard user/i.test(document.body.innerText) && /auditor/i.test(document.body.innerText)));
+  await pg.screenshot({ path: out + '/6-guides.png' });
+  chk('no JS errors', errs.length === 0);
+  if (errs.length) console.log(errs);
+  await b.close(); process.exit(fails ? 1 : 0);
+})();

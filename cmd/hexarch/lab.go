@@ -26,6 +26,7 @@ func lab(args []string) {
 	dir := fs.String("dir", filepath.Join(os.TempDir(), "hexarch-lab"), "lab folder")
 	addr := fs.String("listen", "127.0.0.1:8080", "listen address (plain HTTP)")
 	fresh := fs.Bool("fresh", true, "wipe the lab folder first")
+	empty := fs.Bool("empty", false, "do not seed users, disks or files (to test first-run setup)")
 	fs.Parse(args)
 	if *fresh {
 		os.RemoveAll(*dir)
@@ -42,7 +43,7 @@ func lab(args []string) {
 	}
 	a.Start()
 	defer a.Close()
-	if a.UserCount() == 0 {
+	if a.UserCount() == 0 && !*empty {
 		a.CreateUser("admin", "Lab Admin", "Lab-Passw0rd!2026", "admin", "", false)
 		a.DB.SetSetting("org_name", "Hexmon Lab")
 		for i, c := range a.ScanCandidates() {

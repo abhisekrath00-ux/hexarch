@@ -67,6 +67,7 @@ const PAGES = [
 ];
 function theme(t) { document.documentElement.dataset.theme = t; localStorage.setItem('hx-theme', t) }
 theme(localStorage.getItem('hx-theme') || 'dark');
+PAGES.unshift(['start', 'Getting started', 'jobs']); PAGES.push(['guides', 'Guides', 'policies']);
 
 async function render() {
   clearInterval(S.timer);
@@ -78,12 +79,13 @@ async function render() {
       <div class="mut" style="margin-bottom:6px">${st.needs_setup ? 'First run: create the administrator account.' : 'Sign in to the archive'}</div>
       ${st.needs_setup ? '<label>Organisation</label><input name="org" style="width:100%" placeholder="Your organisation">' : ''}
       <label>User name</label><input name="name" style="width:100%" autofocus value="${st.needs_setup ? 'admin' : ''}"><label>Password</label><input name="password" type="password" style="width:100%">
-      <div class="mut" style="font-size:12px;margin-top:6px">${st.needs_setup ? 'At least 12 characters, mixed case, a digit and a symbol.' : ''}</div>
+      <div class="mut" style="font-size:12px;margin-top:6px" id="pwh">${st.needs_setup ? 'At least 12 characters, mixed case, a digit and a symbol. There is no default password.' : ''}</div>${st.needs_setup ? '<div class="bar" style="margin-top:6px"><i id="pwb" style="width:0"></i></div>' : ''}
       <button class="btn pri" style="width:100%;margin-top:16px">${st.needs_setup ? 'Create administrator' : 'Sign in'}</button>
       <div style="text-align:center;margin-top:14px;font-size:12px" class="mut">${st.org ? esc(st.org) + ' · ' : ''}node ${esc(st.node || '')} · v${esc(st.version || '')}</div></form></div>`;
+    if (st.needs_setup) { const pw = $('input[name=password]'); pw.oninput = () => { const v = pw.value; const sc = [v.length >= 12, /[a-z]/.test(v) && /[A-Z]/.test(v), /\d/.test(v), /[^A-Za-z0-9]/.test(v), v.length >= 16].filter(Boolean).length; const b = $('#pwb'); b.style.width = sc * 20 + '%'; b.parentNode.className = 'bar ' + (sc < 4 ? 'crit' : sc < 5 ? 'warn' : ''); $('#pwh').textContent = sc < 4 ? 'Not strong enough yet: 12+ characters, upper and lower case, a digit and a symbol.' : 'Strong enough.' } }
     $('#lf').onsubmit = guard(async e => {
       e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
-      if (st.needs_setup) { await api('POST', '/setup', f, { quiet: true }); localStorage.setItem('hx-first', '1'); S.page = 'network' }
+      if (st.needs_setup) { await api('POST', '/setup', f, { quiet: true }); localStorage.setItem('hx-first', '1'); localStorage.setItem('hx-tour', '1'); S.page = 'start' }
       await api('POST', '/auth/login', { name: f.name, password: f.password }, { quiet: true });
       S.me = await api('GET', '/me'); render();
     });
@@ -105,6 +107,7 @@ async function render() {
 async function draw() {
   const m = $('#main'); const p = PAGES.find(x => x[0] === S.page);
   m.innerHTML = `<div class="top"><h1>${p[1]}</h1><span id="hl"></span></div><div id="pg"><div class="mut">Loading…</div></div>`;
+  m.querySelector('.top').insertAdjacentHTML('beforeend', '<button class="btn sm ghost" id="hp" title="What this page does">? Help</button>'); $('#hp').onclick = () => helpPanel(S.page);
   try { S.sum = norm(await GET('/summary')); $('#hl').innerHTML = `<span class="pill ${S.sum.health}"><i class="dot"></i>${S.sum.health === 'OK' ? 'All healthy' : S.sum.health}</span> ${S.sum.ha.mode !== 'active' ? `<span class="pill WARNING">${esc(S.sum.ha.mode)}</span>` : ''}` } catch (e) { }
   try { await PAGE[S.page]($('#pg')) } catch (e) { $('#pg').innerHTML = `<div class="banner CRITICAL">${esc(e.message)}</div>` }
   if (['dashboard', 'enclosure', 'jobs', 'alerts'].includes(S.page)) S.timer = setInterval(async () => { const pg = $('#pg'); if (pg && !document.querySelector('.modal')) { try { S.sum = norm(await GET('/summary')); await PAGE[S.page](pg) } catch (e) { } } }, 5000);
@@ -543,6 +546,90 @@ PAGE.settings = async el => {
   $('#sf', el).onsubmit = guard(async e => { e.preventDefault(); const ch = {}; new FormData(e.target).forEach((v, k) => { if (v !== st[k] && !(/pass|secret/.test(k) && v === '')) ch[k] = v }); if (!Object.keys(ch).length) return toast('Nothing changed'); await PUT('/settings', ch); toast('Saved ' + Object.keys(ch).length + ' setting(s)') });
   $('#tn', el).onclick = guard(async () => { await POST('/alerts/test'); toast('Test notification sent') });
   $('#sm', el).onclick = guard(async () => { await POST('/smart/poll'); toast('SMART polled') });
+};
+
+/* ---------- getting started, guides, help, tour ---------- */
+const HELP = {
+  start: ['Getting started', 'A checklist of what is needed to go live. Each line shows its live state and opens the right page.', ['Required steps are marked; optional ones can wait.', 'The list updates every time you return here.']],
+  dashboard: ['Dashboard', 'Health, capacity and activity at a glance.', ['The pill at the top shows overall health. Click an alert to see what to do.', 'Capacity is usable space after copies are counted.']],
+  enclosure: ['Enclosure', 'The physical bays and the disk in each one.', ['Click a disk to see its health, temperature and to flash its locate light.', 'A hot spare takes over automatically when a disk in a set fails.']],
+  sets: ['Storage sets', 'A set is a group of disks that hold identical copies of every file. A disk belongs to one set.', ['1:1 keeps 2 copies, 1:2 keeps 3 copies.', 'Each disk can be pulled and read on its own. Run the readability check from this page.']],
+  files: ['Files', 'Browse by project and date, open, download and tag files.', ['Deleting needs a request, a second approver and a waiting period.', 'Files stay whole inside one set.']],
+  search: ['Search', 'Search names, projects, tags and descriptions. Full-text search uses OpenSearch when present and the built-in engine otherwise.', ['Use quotes for exact phrases.']],
+  alerts: ['Alerts', 'Things that need attention, newest first, each with the action to take.', ['Alerts can be sent by e-mail, syslog or SNMP (Settings).']],
+  jobs: ['Jobs', 'Rebuilds, verification and other background work with progress.', ['A rebuild after a disk swap starts by itself.']],
+  policies: ['Policies', 'Rules for naming, classification, retention and encryption scope.', ['Changes apply to new files.']],
+  ingest: ['Ingest', 'Hot folder, SFTP and FTPS endpoints that bring data in automatically.', ['Create a credential per instrument or source.']],
+  users: ['Users', 'Accounts, roles and API keys.', ['Administrator manages everything. Standard users upload and read. Auditors read and see logs.', 'New users must change their password at first sign-in.']],
+  network: ['Network and time', 'A fixed IP address (never DHCP), DNS, and the time source.', ['Applying an address has a 90 second automatic rollback if you lose contact.', 'Without internet, one server can act as the time reference for the others.']],
+  logs: ['Logs and metrics', 'Audit trail, system log and Prometheus metrics.', ['The audit log is tamper-evident: use `hexarch verify-audit`.']],
+  integrations: ['Integrations', 'E-mail, syslog, SNMP, OpenSearch and the API.', ['The API reference is at /api/docs.']],
+  deletions: ['Deletions', 'Requests waiting for approval and the trash.', ['Nothing is removed from disk until it is approved and the waiting period has passed.']],
+  audit: ['Audit', 'Who did what and when.', ['Entries cannot be edited. A chain check detects removal.']],
+  ha: ['High availability', 'Active and standby state, the shared service address and takeover.', ['Take over only after the other server is off, or when a fence command is set.']],
+  keys: ['Encryption', 'Optional file encryption. Off by default.', ['Back up the key file and keep the password safe: without them encrypted files cannot be read.']],
+  settings: ['Settings', 'All system settings.', ['Unknown keys are rejected.']],
+  guides: ['Guides', 'Short guides per role and a tour of the features.', []]
+};
+function helpPanel(pg) {
+  const h = HELP[pg] || [pg, '', []];
+  modal(`<h2 style="margin-top:0">${esc(h[0])}</h2><p>${esc(h[1])}</p>${h[2].length ? '<ul>' + h[2].map(x => `<li>${esc(x)}</li>`).join('') + '</ul>' : ''}<div class="row" style="margin-top:14px"><button class="btn" id="g1">Open guides</button><button class="btn ghost" id="g2">Feature tour</button><a href="/api/docs" target="_blank" style="margin-left:auto">API reference</a></div>`, m => { $('#g1', m).onclick = () => { m.remove(); S.page = 'guides'; location.hash = 'guides'; render() }; $('#g2', m).onclick = () => { m.remove(); tour() } });
+}
+const TOUR = [
+  ['Welcome to HexArch', 'Long-term storage for research and instrument data. Every file is kept as identical copies on separate disks, checked by checksum, and readable without HexArch.'],
+  ['Disks and sets', 'Add disks, group them into a set, and every file is written to all of them. A failed disk is replaced and rebuilt without stopping uploads. Pull any one disk and read it on a Windows PC.'],
+  ['Ingest', 'Drop files in the hot folder, or push by SFTP, FTPS or the web page. Names and dates are kept. Duplicates are flagged.'],
+  ['Find and open', 'Browse by project and date or search by name, tag and text. Open common formats in the browser viewer.'],
+  ['Safe deletion', 'Deleting is a request with a second approver and a waiting period. Nothing disappears by accident.'],
+  ['Protection and recovery', 'Optional encryption, a standby server with a shared address, signed offline upgrades with rollback, and a catalog that can be rebuilt from the disks.'],
+  ['Where to look when something is wrong', 'The pill at the top turns amber or red. Open Alerts: each one says what to do. The Help button on every page explains that page.']
+];
+function tour(i = 0) {
+  document.querySelectorAll('.modal.tour').forEach(x => x.remove());
+  const t = TOUR[i];
+  const m = modal(`<div class="mut" style="font-size:12px">${i + 1} of ${TOUR.length}</div><h2 style="margin:6px 0 8px">${esc(t[0])}</h2><p style="font-size:14px;line-height:1.6">${esc(t[1])}</p><div class="row" style="margin-top:18px"><button class="btn ghost" id="tk">Skip tour</button><span style="flex:1"></span>${i ? '<button class="btn" id="tb">Back</button>' : ''}<button class="btn pri" id="tn">${i < TOUR.length - 1 ? 'Next' : 'Finish'}</button></div>`, m => {
+    m.classList.add('tour');
+    $('#tk', m).onclick = () => m.remove();
+    if (i) $('#tb', m).onclick = () => tour(i - 1);
+    $('#tn', m).onclick = () => i < TOUR.length - 1 ? tour(i + 1) : m.remove();
+  });
+}
+PAGE.start = async el => {
+  const tryG = async p => { try { return await GET(p) } catch (e) { return null } };
+  const [me, net, tm, keys, set] = await Promise.all([tryG('/me'), tryG('/network'), tryG('/time'), tryG('/keys'), tryG('/settings')]);
+  const s = S.sum, isAdmin = !!net;
+  if (localStorage.getItem('hx-tour') === '1') { localStorage.removeItem('hx-tour'); tour() }
+  if (!isAdmin) { el.innerHTML = `<div class="card"><h3>Welcome</h3><p>Setup is done by an administrator. Open Guides for what you can do with your role.</p><button class="btn pri" id="gg">Open guides</button></div>`; $('#gg', el).onclick = () => { S.page = 'guides'; render() }; return }
+  const steps = [
+    ['Administrator account', 'The first administrator exists. There is no default password.', true, true, null, ''],
+    ['Fixed IP address', 'The archive must keep one address. HexArch does not use DHCP.', !!(net && !net.any_dhcp && ((net.desired || {}).address || (net.interfaces || []).some(i => (i.addresses || []).length))), true, 'network', 'Set address'],
+    ['Time source', tm && tm.mode === 'ntp' ? 'Synchronised from ' + (tm.servers || []).join(', ') : 'Using the server clock. Set an NTP server, or make one server the reference.', !!(tm && (tm.mode === 'ntp' || tm.server_enabled)), true, 'network', 'Set time'],
+    ['Catalog database', 'The catalog runs on ' + ({ postgresql: 'PostgreSQL (recommended)', sqlite: 'SQLite (small installs). For PostgreSQL see the install guide' }[me && me.database] || 'the built-in database') + '.', true, true, null, ''],
+    ['Disks', s.disks.length ? s.disks.length + ' disk(s) added.' : 'Scan for disks and add them. Each is prepared with its own identity.', s.disks.length > 0, true, 'sets', 'Add disks'],
+    ['First storage set', s.sets.length ? s.sets.length + ' set(s).' : 'Group disks into a set: 2 disks for 1:1, 3 disks for 1:2.', s.sets.length > 0, true, 'sets', 'Create set'],
+    ['First file', s.files ? s.files.toLocaleString() + ' file(s) stored.' : 'Upload one file to prove the chain end to end.', s.files > 0, true, 'files', 'Upload'],
+    ['Encryption', keys && keys.initialized ? 'Turned on.' : 'Off by default. Turn it on only if you need it, and keep the key backup safe.', !!(keys && keys.initialized), false, 'keys', 'Open'],
+    ['Alert delivery', set && set.smtp_host ? 'E-mail is set up.' : 'Send alerts by e-mail, syslog or SNMP so nobody has to watch the page.', !!(set && set.smtp_host), false, 'settings', 'Open settings']
+  ];
+  const req = steps.filter(x => x[3]), done = req.filter(x => x[2]).length;
+  el.innerHTML = `<div class="card" style="margin-bottom:16px"><div class="row"><div style="flex:1"><h3>Setup progress</h3><div class="kpi">${done} of ${req.length}<small>required steps done</small></div></div><div><button class="btn" id="tr">Feature tour</button> <button class="btn ghost" id="gd">Guides</button></div></div><div class="bar" style="margin-top:10px"><i style="width:${done / req.length * 100}%"></i></div></div>
+  <div class="card">${steps.map((x, i) => `<div class="row" style="padding:10px 0;${i ? 'border-top:1px solid var(--card-b)' : ''}"><span class="pill ${x[2] ? 'OK' : x[3] ? 'WARNING' : 'INFO'}" style="min-width:74px;justify-content:center">${x[2] ? 'Done' : x[3] ? 'To do' : 'Optional'}</span><div style="flex:1"><b>${i + 1}. ${esc(x[0])}</b><div class="mut">${esc(x[1])}</div></div>${x[4] ? `<button class="btn sm ${x[2] ? 'ghost' : 'pri'}" data-go="${x[4]}">${esc(x[5])}</button>` : ''}</div>`).join('')}</div>`;
+  el.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { S.page = b.dataset.go; location.hash = S.page; render() });
+  $('#tr', el).onclick = () => tour(); $('#gd', el).onclick = () => { S.page = 'guides'; location.hash = 'guides'; render() };
+};
+PAGE.guides = async el => {
+  const g = (t, role, items) => `<div class="card"><h3>${t}</h3><div class="mut" style="margin-bottom:8px">${role}</div><ul style="margin:0;padding-left:18px;line-height:1.7">${items.map(x => `<li>${x}</li>`).join('')}</ul></div>`;
+  el.innerHTML = `<div class="row" style="margin-bottom:14px"><div class="mut" style="flex:1">Short guides by role. Every page also has a Help button at the top right.</div><button class="btn" id="tr">Feature tour</button> <a class="btn ghost" href="/api/docs" target="_blank">API reference</a></div>
+  <div class="grid g3">
+  ${g('Quick start', 'Administrator, about 15 minutes', ['Create the administrator (done at first sign-in).', 'Set the fixed IP address and the time source on Network and time.', 'Add disks and create a set on Storage sets.', 'Upload a file and open it again.', 'Set up alert delivery, then add users.'])}
+  ${g('Administrator', 'Full control', ['Disks, sets, spares and rebuilds.', 'Users, roles and API keys.', 'Network, time, standby and takeover.', 'Approve deletions (a second administrator is needed).', 'Encryption, upgrades and backups.'])}
+  ${g('Standard user', 'Uploads and reads', ['Upload files by browser, hot folder or SFTP.', 'Add tags and descriptions.', 'Search and open files.', 'Request deletion: an administrator approves it.'])}
+  ${g('Auditor', 'Read only', ['Browse and search all files.', 'Read the audit log and metrics.', 'Cannot change anything.'])}
+  ${g('When a disk fails', 'What happens', ['A hot spare takes over and a rebuild starts by itself.', 'No spare: replace the disk, add it, and it is rebuilt.', 'Uploads continue the whole time.'])}
+  ${g('Moving disks to another server', 'Planned or emergency', ['Planned: use Release on the High availability page, move the disks, then Take over on the other server.', 'Emergency: power the old server off first, then Take over.', 'Any one disk can be read on a Windows PC: see the README on the disk.'])}
+  </div>
+  <div class="card" style="margin-top:16px"><h3>Documents</h3>Quick start, installation, administrator manual, user manual, API, disaster recovery, security and upgrade guides are in the <span class="mono">docs</span> folder of the package.</div>`;
+  $('#tr', el).onclick = () => tour();
 };
 
 window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (PAGE[h] && h !== S.page && S.me) { S.page = h; render() } });

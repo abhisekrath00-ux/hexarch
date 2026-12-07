@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.15.0
+First-run experience and in-app guidance.
+- Setup: password strength bar, no default account or password; after the first administrator is created the Getting started page opens.
+- Getting started: live checklist (address, time source, database, disks, first set, first file, encryption, alerts) with a button per step and a progress bar.
+- Feature tour (7 steps), Help button on every page, Guides page (quick start, administrator, standard user, auditor, disk failure, moving disks).
+- `/me` reports the catalog database type. `hexarch lab -empty` starts an unseeded server for first-run tests.
+- New: docs/QUICK-START.md, browser test `tests/ui/firstrun.js`.
+
 ## 1.14.0
 - Dashboard regression script `tests/ui/regression.js` (18 of 18 pages load without JS or 5xx errors).
 - `TestVIPRealIP`: real `ip` commands on a dummy interface in a private network namespace.
