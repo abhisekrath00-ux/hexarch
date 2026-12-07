@@ -1,0 +1,214 @@
+// Command hexarch is the HexArch archival storage server and admin CLI.
+package main
+
+import (
+	"bufio"
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/hexmon/hexarch/internal/api"
+	"github.com/hexmon/hexarch/internal/core"
+	"github.com/hexmon/hexarch/internal/tlsutil"
+	"github.com/hexmon/hexarch/web"
+)
+
+var version = "1.0.0"
+
+const defaultConfig = "/etc/hexarch/config.json"
+
+func main() {
+	if len(os.Args) < 2 {
+		usage()
+		return
+	}
+	cmd := os.Args[1]
+	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
+	cfgPath := fs.String("config", envOr("HEXARCH_CONFIG", defaultConfig), "config file")
+	fs.Parse(os.Args[2:])
+	args := fs.Args()
+	switch cmd {
+	case "version", "--version", "-v":
+		fmt.Println("HexArch", version)
+	case "serve":
+		serve(*cfgPath)
+	case "help", "--help", "-h":
+		usage()
+	default:
+		cli(cmd, *cfgPath, args)
+	}
+}
+
+func envOr(k, d string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return d
+}
+
+func usage() {
+	fmt.Print(`HexArch ` + version + `  archival storage
+
+  hexarch serve               run the server (web UI + API + ingest)
+  hexarch status              node, disks, sets, alerts
+  hexarch user add NAME ROLE  create a user (role admin|standard|auditor); password is prompted
+  hexarch user reset NAME     reset a password
+  hexarch backup              write a catalog snapshot to every disk
+  hexarch takeover            adopt disks plugged in from another server (offline)
+  hexarch release             planned switchover: release the disks
+  hexarch rebuild-catalog     rebuild the catalog from the manifests on the disks
+  hexarch verify-audit        verify the audit hash chain
+  hexarch version
+
+Options: --config FILE (default ` + defaultConfig + `, env HEXARCH_CONFIG)
+`)
+}
+
+func openApp(path string) *core.App {
+	cfg, err := core.LoadConfig(path)
+	if err != nil {
+		log.Fatalf("cannot load config: %v", err)
+	}
+	a, err := core.New(cfg)
+	if err != nil {
+		log.Fatalf("cannot start: %v", err)
+	}
+	return a
+}
+
+func serve(path string) {
+	a := openApp(path)
+	a.Start()
+	defer a.Close()
+	static := web.FS()
+	srv := api.New(a, static, version)
+	a.Go(srv.CleanUploads)
+	hosts := []string{a.Cfg.PublicHost, a.Cfg.NodeID}
+	h := &http.Server{Addr: a.Cfg.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 120 * time.Second}
+	errc := make(chan error, 1)
+	if a.Cfg.NoTLS {
+		log.Printf("HexArch %s listening on http://%s (TLS disabled: development only)", version, a.Cfg.Listen)
+		go func() { errc <- h.ListenAndServe() }()
+	} else {
+		dir := filepath.Join(a.Cfg.DataDir, "tls")
+		if err := tlsutil.Ensure(dir, hosts); err != nil {
+			log.Fatalf("tls: %v", err)
+		}
+		tc, err := tlsutil.Config(dir)
+		if err != nil {
+			log.Fatalf("tls: %v", err)
+		}
+		h.TLSConfig = tc
+		_ = tls.VersionTLS13
+		log.Printf("HexArch %s listening on https://%s (TLS 1.3). CA certificate: %s", version, a.Cfg.Listen, filepath.Join(dir, "ca.crt"))
+		go func() { errc <- h.ListenAndServeTLS("", "") }()
+	}
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	select {
+	case e := <-errc:
+		log.Fatalf("server: %v", e)
+	case <-sig:
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	h.Shutdown(ctx)
+	log.Print("stopped cleanly")
+}
+
+func prompt(q string) string {
+	fmt.Print(q)
+	s, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	return strings.TrimSpace(s)
+}
+
+func cli(cmd, path string, args []string) {
+	a := openApp(path)
+	defer a.Close()
+	pj := func(v any) { b, _ := json.MarshalIndent(v, "", "  "); fmt.Println(string(b)) }
+	switch cmd {
+	case "status":
+		fmt.Printf("node %s  epoch %d  mode %s\n", a.Cfg.NodeID, a.Epoch(), a.HAStatus().Mode)
+		for _, d := range a.ListDisks(false) {
+			fmt.Printf("  disk %-14s %-8s set=%-12s %s\n", d.DiskID, d.State, d.SetID, d.MountPath)
+		}
+		for _, s := range a.ListSets() {
+			fmt.Printf("  set  %-14s %-6s %-9s %s\n", s.SetID, s.Profile, s.State, s.Level)
+		}
+		fmt.Printf("  open alerts: %d\n", len(a.ListAlerts("open", 1000)))
+	case "user":
+		if len(args) < 2 {
+			log.Fatal("usage: hexarch user add NAME ROLE | user reset NAME")
+		}
+		pw := os.Getenv("HEXARCH_PASSWORD")
+		if pw == "" {
+			pw = prompt("password: ")
+		}
+		switch args[0] {
+		case "add":
+			role := "admin"
+			if len(args) > 2 {
+				role = args[2]
+			}
+			u, err := a.CreateUser(args[1], "", pw, role, "", false)
+			if err != nil {
+				log.Fatal(err)
+			}
+			fmt.Println("created", u.Name, u.Role)
+		case "reset":
+			u, err := a.GetUserByName(args[1])
+			if err != nil {
+				log.Fatal(err)
+			}
+			if err := a.ChangePassword(u.ID, "", pw, false); err != nil {
+				log.Fatal(err)
+			}
+			fmt.Println("password reset for", u.Name)
+		}
+	case "backup":
+		n, err := a.BackupCatalog("cli")
+		check(err)
+		fmt.Println("snapshot", n)
+	case "takeover":
+		a.Start()
+		r, err := a.Takeover(core.TakeoverReq{Confirm: envOr("HEXARCH_CONFIRM", prompt("Is the other server powered OFF? type SERVER-OFF: "))}, "cli")
+		check(err)
+		pj(r)
+	case "release":
+		a.Start()
+		check(a.Release("cli"))
+		fmt.Println("released: it is now safe to move the JBOD")
+	case "rebuild-catalog":
+		a.Start()
+		r, err := a.RebuildCatalog("cli")
+		check(err)
+		pj(r)
+	case "verify-audit":
+		id, n, err := a.VerifyAudit()
+		if err != nil {
+			fmt.Printf("BROKEN at record %d: %v\n", id, err)
+			os.Exit(2)
+		}
+		fmt.Printf("audit chain intact, %d records\n", n)
+	default:
+		usage()
+		os.Exit(1)
+	}
+}
+
+func check(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
