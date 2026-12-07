@@ -188,7 +188,35 @@ PAGE.files = async el => {
     const mp = $('#mp', el); if (mp) mp.onclick = guard(async () => { const n = $('#np', el).value.trim(); if (n) { await POST('/folders', { path: n }); path = S.path = n; load() } });
     const nf = $('#nf', el); if (nf) nf.onclick = guard(async () => { const n = prompt('Folder name:'); if (n) { await POST('/folders', { path: path + '/' + n }); load() } });
     const dz = $('#dz', el); if (dz) {
-      const up = async files => { const out = $('#up', el); const project = parts[0], folder = parts.slice(1).join('/'); for (const f of files) { const row = document.createElement('div'); row.textContent = f.name + ' …'; out.append(row); try { const q = new URLSearchParams({ project, name: f.name, folder }); const r = await fetch('/api/v1/files?' + q, { method: 'POST', headers: { 'X-HexArch': '1' }, body: f }); const j = await r.json(); if (!r.ok) throw new Error(j.error); row.textContent = 'Uploaded ' + f.name + ' (' + fmtB(f.size) + ')' } catch (e) { row.textContent = 'Failed: ' + f.name + ': ' + e.message; row.style.color = 'var(--crit)' } } setTimeout(load, 800) };
+      const CHUNK = 32 * 1024 * 1024, BIG = 256 * 1024 * 1024;
+      const sleep = ms => new Promise(r => setTimeout(r, ms));
+      // Big files go in 32 MB pieces. A dropped connection or a server restart resumes from what the server already has.
+      const bigUpload = async (f, project, folder, row) => {
+        const h = { 'X-HexArch': '1', 'Content-Type': 'application/json' };
+        const s = await fetch('/api/v1/uploads', { method: 'POST', headers: h, body: JSON.stringify({ project, name: f.name, folder, size: f.size }) });
+        const sj = await s.json(); if (!s.ok) throw new Error(sj.error);
+        const id = sj.upload_id; let off = 0, fails = 0; const t0 = Date.now();
+        while (off < f.size) {
+          const end = Math.min(off + CHUNK, f.size);
+          try {
+            const r = await fetch('/api/v1/uploads/' + id, { method: 'PUT', headers: { 'X-HexArch': '1', 'X-Offset': String(off) }, body: f.slice(off, end) });
+            const j = await r.json().catch(() => ({}));
+            if (r.status === 507 || r.status === 413) throw new Error(j.error || 'not enough space');
+            if (r.ok) { off = end; fails = 0 } else if (r.status === 409 && j.received != null) { off = j.received } else throw new Error(j.error || 'HTTP ' + r.status);
+          } catch (e) {
+            if (/space|declared/.test(e.message) || ++fails > 30) throw e;
+            row.textContent = f.name + ': connection problem, retrying (' + fails + ')…'; await sleep(Math.min(30000, 1000 * fails));
+            try { const st = await (await fetch('/api/v1/uploads/' + id, { headers: { 'X-HexArch': '1' } })).json(); if (st.received != null) off = st.received } catch (_) { }
+            continue;
+          }
+          const sec = (Date.now() - t0) / 1000;
+          row.textContent = f.name + ': ' + Math.round(off * 100 / f.size) + '% (' + fmtB(off) + ' of ' + fmtB(f.size) + ', ' + fmtB(off / Math.max(sec, 1)) + '/s)';
+        }
+        row.textContent = f.name + ': archiving on all copies, hashing… (large files take a while)';
+        const c = await fetch('/api/v1/uploads/' + id + '/complete', { method: 'POST', headers: { 'X-HexArch': '1' } });
+        const cj = await c.json(); if (!c.ok) throw new Error(cj.error + ' (the staged data is kept; press upload again to resume is not needed, retry complete via the API)');
+      };
+      const up = async files => { const out = $('#up', el); const project = parts[0], folder = parts.slice(1).join('/'); for (const f of files) { const row = document.createElement('div'); row.textContent = f.name + ' …'; out.append(row); try { if (f.size > BIG) { await bigUpload(f, project, folder, row) } else { const q = new URLSearchParams({ project, name: f.name, folder }); const r = await fetch('/api/v1/files?' + q, { method: 'POST', headers: { 'X-HexArch': '1' }, body: f }); const j = await r.json(); if (!r.ok) throw new Error(j.error) } row.textContent = 'Uploaded ' + f.name + ' (' + fmtB(f.size) + ')' } catch (e) { row.textContent = 'Failed: ' + f.name + ': ' + e.message; row.style.color = 'var(--crit)' } } setTimeout(load, 800) };
       dz.ondragover = e => { e.preventDefault(); dz.classList.add('hot') }; dz.ondragleave = () => dz.classList.remove('hot'); dz.ondrop = e => { e.preventDefault(); dz.classList.remove('hot'); up([...e.dataTransfer.files]) }; $('#fi', el).onchange = e => up([...e.target.files]);
     }
   }

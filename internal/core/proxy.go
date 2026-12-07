@@ -81,9 +81,15 @@ func (a *App) ProxyPaths(f *FileRec) (media, poster string) {
 	return "", ""
 }
 
+// proxyLimit is the largest file that gets a preview (bytes, 0 = no limit).
+func (a *App) proxyLimit() int64 { return int64(a.DB.SettingInt("proxy_max_gb")) << 30 }
+
 // QueueProxy schedules proxy generation for video and audio (images are made on demand).
 func (a *App) QueueProxy(f *FileRec) {
 	if f == nil || f.Enc {
+		return
+	}
+	if lim := a.proxyLimit(); lim > 0 && f.Size > lim {
 		return
 	}
 	k := ProxyKind(f.DocType)
@@ -148,12 +154,22 @@ func (a *App) MakeProxy(ctx context.Context, f *FileRec) error {
 	if ff == "" {
 		return errors.New("ffmpeg is not installed")
 	}
+	if lim := a.proxyLimit(); lim > 0 && f.Size > lim {
+		return fmt.Errorf("file is larger than the preview limit (%s, setting proxy_max_gb); the original is streamed instead", HumanBytes(lim))
+	}
 	media, poster := a.ProxyPaths(f)
 	if st, err := os.Stat(media); err == nil && st.Size() > 0 {
 		return nil
 	}
 	os.MkdirAll(a.proxyDir(), 0o755)
-	tmpDir, err := os.MkdirTemp(a.proxyDir(), "work-")
+	work := a.StagingDir()
+	if FreeIn(work) < f.Size+StagingReserve {
+		work = a.proxyDir()
+	}
+	if FreeIn(work) < f.Size+StagingReserve {
+		return errors.New("not enough free space to build a preview")
+	}
+	tmpDir, err := os.MkdirTemp(work, "work-")
 	if err != nil {
 		return err
 	}
@@ -261,6 +277,8 @@ func (a *App) ProxyInfoFor(f *FileRec) ProxyInfo {
 		a.px.mu.Unlock()
 		if !pi.Ready && a.FFmpegPath() == "" {
 			pi.Reason = "ffmpeg is not installed on this server"
+		} else if lim := a.proxyLimit(); !pi.Ready && lim > 0 && f.Size > lim {
+			pi.Reason = "file is larger than the preview limit (" + HumanBytes(lim) + "); the original is streamed instead"
 		}
 	}
 	return pi

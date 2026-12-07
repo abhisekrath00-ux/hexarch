@@ -146,7 +146,7 @@ func (h *handler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
 	}
 	name := path.Base(r.Filepath)
 	sub := strings.Trim(path.Dir(r.Filepath), "/.")
-	tmp, err := os.CreateTemp(filepath.Join(h.s.App.Cfg.DataDir), "sftp-*")
+	tmp, err := os.CreateTemp(h.s.App.StagingDir(), "sftp-*")
 	if err != nil {
 		return nil, err
 	}

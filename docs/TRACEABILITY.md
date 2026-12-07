@@ -54,3 +54,4 @@ Status: DONE = built and covered by automated tests in the build sandbox (SQLite
 | In-browser viewer | DONE (browser run in sandbox) | Video and audio with seeking, images, PDF, text and code, download original. Checked in headless Chrome |
 | Universal file support | DONE | Any bytes under any name are stored. 380+ known extensions, content sniffing for unknown ones, class Other for the rest. Matrix at GET /formats |
 | Deletion control | DONE | Request, super admin approval with password, typed confirmation with password. Purge is gated the same way. Audited. See DELETION.md |
+| No file size cap | DONE (5 GB streamed in sandbox, 1 TB untested on real disks) | Streaming, staging on archive disk, resumable across restart, 507 on no space, preview limit. See LARGE-FILES.md |

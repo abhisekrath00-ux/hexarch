@@ -589,6 +589,7 @@ func (s *Server) table() []Route {
 	add("POST", "/uploads", Write, "Files", "Start a resumable upload. Returns upload_id. Then PUT chunks and POST complete.", s.uploadStart, "", "{project, name, size, tags, ...}")
 	add("GET", "/uploads/{id}", Write, "Files", "Bytes received so far (use to resume).", s.uploadStatus)
 	add("PUT", "/uploads/{id}", Write, "Files", "Append a chunk. Header X-Offset must equal the bytes already received.", s.uploadChunk)
+	add("DELETE", "/uploads/{id}", Write, "Files", "Abort a resumable upload and delete the staged bytes.", s.uploadAbort)
 	add("POST", "/uploads/{id}/complete", Write, "Files", "Finish: verifies size, then stores the file on all copies.", s.uploadComplete)
 
 	// ---- alerts, jobs, audit

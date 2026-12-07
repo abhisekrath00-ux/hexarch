@@ -28,3 +28,4 @@ This list is the honest state at v1.2.0. "Untested" means the code exists and it
 ## Process gaps
 - No load or soak test on 84 disks.
 - No penetration test. See SECURITY.md for what was reviewed.
+- A file must fit on one set (no striping across sets). SFTP and FTPS uploads do not resume after a disconnect. A real 1 TB file on real disks is untested. See LARGE-FILES.md.

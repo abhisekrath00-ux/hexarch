@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0
+- No file size cap. The old (unused) max_upload_gb default of 200 is now 0 = unlimited; an admin may still set one.
+- Resumable uploads survive a server restart (state kept next to the staged bytes), can be aborted (DELETE /uploads/{id}), refuse chunks past the declared size and answer 507 when the disk is full.
+- Large uploads are staged on the archive disk with the most free space (_ARCHIVE/staging), not the system disk. Setting staging_dir overrides. Abandoned staging files are removed after upload_expire_hours (72).
+- FTPS uploads stream straight into the archive with no temporary copy. SFTP spools in the staging folder.
+- Up-front space check: a file that cannot fit on one set is refused with 507 before any byte is written.
+- Previews are skipped above proxy_max_gb (20); the viewer streams the original with Range. Image thumbnails skip huge images.
+- Web UI: files over 256 MB upload in 32 MB chunks with progress, speed, automatic retry and resume.
+- Docs: LARGE-FILES.md, NTFS volume size limits for 24 TB drives.
+
 ## 1.3.0
 - Video and audio previews with ffmpeg (480p MP4 + poster, AAC + waveform), generated in the background, rebuildable, never part of the archive copies.
 - In-browser viewer: play video and audio with seeking, view images, PDF and text, then download the original.

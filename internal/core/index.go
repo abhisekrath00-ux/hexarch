@@ -2,10 +2,12 @@ package core
 
 import (
 	"encoding/json"
+	"errors"
 	"image"
 	_ "image/gif"
 	"image/jpeg"
 	_ "image/png"
+	"io"
 	"mime"
 	"os"
 	"path/filepath"
@@ -114,11 +116,18 @@ func (a *App) Thumbnail(id string) ([]byte, error) {
 	if b, err := os.ReadFile(cache); err == nil {
 		return b, nil
 	}
+	if f, err := a.GetFile(id); err == nil && f.Size > 64<<20 {
+		return nil, errors.New("image is too large for a thumbnail (over 64 MB); download the original")
+	}
 	h, err := a.OpenFile(id)
 	if err != nil {
 		return nil, err
 	}
 	defer h.Close()
+	if cfg, _, err := image.DecodeConfig(h); err == nil && int64(cfg.Width)*int64(cfg.Height) > 100_000_000 {
+		return nil, errors.New("image has too many pixels for a thumbnail; download the original")
+	}
+	h.Seek(0, io.SeekStart)
 	img, _, err := image.Decode(h)
 	if err != nil {
 		return nil, err

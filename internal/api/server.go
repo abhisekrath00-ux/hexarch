@@ -203,6 +203,8 @@ func statusFor(err error) int {
 	switch {
 	case strings.Contains(m, "not found"):
 		return 404
+	case strings.Contains(m, "no space left"), strings.Contains(m, "not enough space"), strings.Contains(m, "no healthy set"):
+		return 507
 	case strings.Contains(m, "standby"), strings.Contains(m, "frozen"), strings.Contains(m, "locked"), strings.Contains(m, "no space"), strings.Contains(m, "not enough"):
 		return 409
 	case strings.Contains(m, "permission"), strings.Contains(m, "not allowed"), strings.Contains(m, "access"):

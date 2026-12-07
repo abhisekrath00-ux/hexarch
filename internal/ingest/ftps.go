@@ -5,9 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
-	"io"
 	"net"
-	"os"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -322,33 +320,17 @@ func (f *ftpSession) stor(arg string) {
 	full := f.abs(arg)
 	name := path.Base(full)
 	sub := strings.Trim(path.Dir(full), "/.")
-	tmp, err := os.CreateTemp(f.s.App.Cfg.DataDir, "ftps-*")
-	if err != nil {
-		f.say(451, "local error")
-		return
-	}
-	defer os.Remove(tmp.Name())
 	f.say(150, "send the file")
 	dc, err := f.dataConn()
 	if err != nil {
-		tmp.Close()
 		f.say(425, "data connection failed")
 		return
 	}
-	_, cerr := io.Copy(tmp, dc)
+	// Streamed straight into the archive: no temporary copy, so a file of any size
+	// needs no spool space. A dropped connection stores nothing (re-send the file).
+	_, err = f.s.App.Put(core.PutReq{Project: f.project, Name: name, Folder: sub, Body: dc, User: f.user, Source: f.ep.Name, Endpoint: f.ep.Name, Size: -1, AcqTime: time.Now()})
 	dc.Close()
-	if cerr != nil {
-		tmp.Close()
-		f.say(426, "transfer aborted, file not stored")
-		return
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		f.say(451, "local error")
-		return
-	}
-	tmp.Close()
-	if _, err := f.s.App.IngestFile(f.ep.Name, f.project, sub, name, tmp.Name(), f.user); err != nil {
+	if err != nil {
 		f.s.App.Alert("WARNING", "ingest.failed", name, fmt.Sprintf("FTPS upload %s by %s was rejected: %v", name, f.user, err), "Check the archive state and ask the sender to retry.", "ingest.ftps."+name)
 		f.say(550, "rejected: "+err.Error())
 		return

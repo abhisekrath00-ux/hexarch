@@ -54,6 +54,9 @@ Set `disk_globs` to `C:\\hexarch\\bays\\bay*` (or drive letters `E:\\`). Disks m
 ## Recover on any Windows PC
 Plug the disk in, open it in Explorer, open `_ARCHIVE\README_RECOVERY.txt`, copy `Data\`. Nothing to install.
 
+## Volume size and cluster size
+NTFS holds at most 2^32 clusters per volume. With the default 4K cluster that is 16 TB, so a 24 TB drive cannot be fully used. Format large drives with a bigger cluster: 8K gives 32 TB, 64K gives 256 TB. Use 64K for the archive disks. A single file up to the volume size is allowed, so 1 TB files are fine. See LARGE-FILES.md.
+
 ## Tested and untested
 | Item | Status |
 |---|---|

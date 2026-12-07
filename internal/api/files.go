@@ -2,16 +2,19 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/hexmon/hexarch/internal/core"
@@ -116,6 +119,13 @@ func (s *Server) upload(c *Ctx) {
 		jerr(c.W, 403, "no write access to this project")
 		return
 	}
+	if req.Size < 0 && !strings.HasPrefix(c.R.Header.Get("Content-Type"), "multipart/form-data") && c.R.ContentLength > 0 {
+		req.Size = c.R.ContentLength
+	}
+	if err := s.App.CanFit(req.Project, req.Name, req.Size); err != nil {
+		c.fail(507, err) // refused before any byte is written
+		return
+	}
 	f, err := s.App.Put(req)
 	if err != nil {
 		c.W.Header().Set("Retry-After", "30")
@@ -129,18 +139,28 @@ func (s *Server) upload(c *Ctx) {
 
 type upl struct {
 	ID   string            `json:"upload_id"`
-	Meta map[string]string `json:"-"`
+	Meta map[string]string `json:"meta"`
 	Path string            `json:"-"`
 	Size int64             `json:"size"`
 	Got  int64             `json:"received"`
-	User string            `json:"-"`
+	User string            `json:"user"`
 	mu   sync.Mutex
 }
 
-func (s *Server) uploadDir() string {
-	d := filepath.Join(s.App.Cfg.DataDir, "uploads")
-	os.MkdirAll(d, 0o700)
-	return d
+var uploadIDRe = regexp.MustCompile(`^up-[0-9]{6,}$`)
+
+// saveMeta writes the sidecar next to the staged bytes, so a restart of the server
+// does not lose a half-finished upload of hundreds of gigabytes.
+func (u *upl) saveMeta() error {
+	b, _ := json.Marshal(u)
+	return core.WriteFileAtomic(u.Path+".json", b, 0o600)
+}
+
+// syncGot makes the received count equal to what is really on disk.
+func (u *upl) syncGot() {
+	if st, err := os.Stat(u.Path); err == nil {
+		u.Got = st.Size()
+	}
 }
 
 func (s *Server) uploadStart(c *Ctx) {
@@ -171,26 +191,66 @@ func (s *Server) uploadStart(c *Ctx) {
 		jerr(c.W, 403, "no write access to this project")
 		return
 	}
+	size, _ := strconv.ParseInt(m["size"], 10, 64)
+	if err := s.App.CanFit(m["project"], m["name"], size); err != nil {
+		c.fail(507, err)
+		return
+	}
+	if err := s.App.CheckStaging(size); err != nil {
+		c.fail(507, err)
+		return
+	}
 	id := fmt.Sprintf("up-%d", time.Now().UnixNano())
-	u := &upl{ID: id, Meta: m, Path: filepath.Join(s.uploadDir(), id), User: c.uname()}
-	u.Size, _ = strconv.ParseInt(m["size"], 10, 64)
-	f, err := os.OpenFile(u.Path, os.O_CREATE|os.O_WRONLY, 0o600)
+	u := &upl{ID: id, Meta: m, Path: filepath.Join(s.App.StagingDir(), id), User: c.uname(), Size: size}
+	f, err := os.OpenFile(u.Path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
 	if err != nil {
 		c.fail(500, err)
 		return
 	}
 	f.Close()
+	if err := u.saveMeta(); err != nil {
+		os.Remove(u.Path)
+		c.fail(500, err)
+		return
+	}
 	s.uploads.Store(id, u)
 	c.ok(u)
 }
 
+// findUpload returns a known upload, loading it from its sidecar after a restart.
+func (s *Server) findUpload(id string) *upl {
+	if v, ok := s.uploads.Load(id); ok {
+		return v.(*upl)
+	}
+	if !uploadIDRe.MatchString(id) {
+		return nil
+	}
+	for _, d := range s.App.StagingDirs() {
+		b, err := os.ReadFile(filepath.Join(d, id+".json"))
+		if err != nil {
+			continue
+		}
+		u := &upl{}
+		if json.Unmarshal(b, u) != nil || u.ID != id {
+			continue
+		}
+		u.Path = filepath.Join(d, id)
+		if _, err := os.Stat(u.Path); err != nil {
+			continue
+		}
+		u.syncGot()
+		v, _ := s.uploads.LoadOrStore(id, u)
+		return v.(*upl)
+	}
+	return nil
+}
+
 func (s *Server) upl(c *Ctx) *upl {
-	v, ok := s.uploads.Load(c.id())
-	if !ok {
+	u := s.findUpload(c.id())
+	if u == nil {
 		jerr(c.W, 404, "upload not found (it may have expired)")
 		return nil
 	}
-	u := v.(*upl)
 	if u.User != c.uname() {
 		jerr(c.W, 403, "not your upload")
 		return nil
@@ -202,6 +262,7 @@ func (s *Server) uploadStatus(c *Ctx) {
 	if u := s.upl(c); u != nil {
 		u.mu.Lock()
 		defer u.mu.Unlock()
+		u.syncGot()
 		c.ok(u)
 	}
 }
@@ -213,6 +274,7 @@ func (s *Server) uploadChunk(c *Ctx) {
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	u.syncGot()
 	off, _ := strconv.ParseInt(c.R.Header.Get("X-Offset"), 10, 64)
 	if off != u.Got {
 		writeJSON(c.W, 409, map[string]any{"error": "offset mismatch, resume from received", "received": u.Got})
@@ -225,13 +287,33 @@ func (s *Server) uploadChunk(c *Ctx) {
 	}
 	defer f.Close()
 	f.Seek(off, io.SeekStart)
-	n, err := io.Copy(f, c.R.Body)
-	u.Got += n
-	if err != nil {
-		writeJSON(c.W, 400, map[string]any{"error": err.Error(), "received": u.Got})
+	var body io.Reader = c.R.Body
+	if u.Size > 0 {
+		if off >= u.Size {
+			writeJSON(c.W, 409, map[string]any{"error": "upload is already complete, call complete", "received": u.Got})
+			return
+		}
+		body = io.LimitReader(c.R.Body, u.Size-off+1) // one byte over reveals a too-long chunk
+	}
+	n, err := io.Copy(f, body)
+	if u.Size > 0 && off+n > u.Size {
+		f.Truncate(u.Size)
+		u.syncGot()
+		writeJSON(c.W, 413, map[string]any{"error": "chunk goes past the declared size", "received": u.Got})
 		return
 	}
-	f.Sync()
+	if err == nil {
+		err = f.Sync()
+	}
+	u.syncGot()
+	if err != nil {
+		code := 400
+		if errors.Is(err, syscall.ENOSPC) || strings.Contains(strings.ToLower(err.Error()), "no space left") {
+			code = 507
+		}
+		writeJSON(c.W, code, map[string]any{"error": err.Error(), "received": u.Got})
+		return
+	}
 	c.ok(u)
 }
 
@@ -242,6 +324,7 @@ func (s *Server) uploadComplete(c *Ctx) {
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	u.syncGot()
 	if u.Size > 0 && u.Got != u.Size {
 		writeJSON(c.W, 409, map[string]any{"error": "incomplete", "received": u.Got, "size": u.Size})
 		return
@@ -256,15 +339,30 @@ func (s *Server) uploadComplete(c *Ctx) {
 	req.Size = u.Got
 	rec, err := s.App.Put(req)
 	if err != nil {
-		c.fail(statusFor(err), err)
+		c.fail(statusFor(err), err) // the staged bytes stay, so the client can retry complete
 		return
 	}
 	os.Remove(u.Path)
+	os.Remove(u.Path + ".json")
 	s.uploads.Delete(u.ID)
 	writeJSON(c.W, 201, rec)
 }
 
-// CleanUploads removes abandoned partial uploads older than a day.
+func (s *Server) uploadAbort(c *Ctx) {
+	u := s.upl(c)
+	if u == nil {
+		return
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	os.Remove(u.Path)
+	os.Remove(u.Path + ".json")
+	s.uploads.Delete(u.ID)
+	s.App.Audit(c.uname(), c.ip(), "upload.abort", u.ID, "ok", u.Meta["name"])
+	c.done()
+}
+
+// CleanUploads removes abandoned staged uploads (see core.CleanStaging) every hour.
 func (s *Server) CleanUploads(ctx context.Context) {
 	t := time.NewTicker(time.Hour)
 	defer t.Stop()
@@ -273,13 +371,13 @@ func (s *Server) CleanUploads(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			ents, _ := os.ReadDir(s.uploadDir())
-			for _, e := range ents {
-				if i, err := e.Info(); err == nil && time.Since(i.ModTime()) > 24*time.Hour {
-					os.Remove(filepath.Join(s.uploadDir(), e.Name()))
-					s.uploads.Delete(e.Name())
+			s.App.CleanStaging()
+			s.uploads.Range(func(k, v any) bool {
+				if _, err := os.Stat(v.(*upl).Path); err != nil {
+					s.uploads.Delete(k)
 				}
-			}
+				return true
+			})
 		}
 	}
 }

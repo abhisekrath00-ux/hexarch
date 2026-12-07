@@ -430,6 +430,9 @@ func (a *App) Put(req PutReq) (*FileRec, error) {
 	if need < 0 {
 		need = 0
 	}
+	if cap := int64(a.DB.SettingInt("max_upload_gb")); cap > 0 && need > cap<<30 {
+		return nil, fmt.Errorf("file is larger than the configured limit of %d GB (setting max_upload_gb; 0 means no limit)", cap)
+	}
 	set, err := a.pickSet(profile, need, prefer, req.Project)
 	if err != nil {
 		return nil, err

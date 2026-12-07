@@ -87,7 +87,7 @@ func TestVideoAudioProxies(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if ents, _ := os.ReadDir(a.proxyDir()); func() bool {
+	if ents, _ := os.ReadDir(a.StagingDir()); func() bool {
 		for _, e := range ents {
 			if strings.HasPrefix(e.Name(), "work-") {
 				return true

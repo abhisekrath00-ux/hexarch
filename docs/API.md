@@ -9,7 +9,7 @@ Generated from the route table in `internal/api/routes.go` (`HEXARCH_GEN_DOCS=1 
 - Scripts: create a token (`POST /api/v1/me/tokens`, or the Users page) and send `Authorization: Bearer hxa_...`. Tokens act as their user.
 - Roles: `admin` (everything), `standard` (read and write projects they are granted), `auditor` (read only, plus audit log). Project access is per user: `none`, `read`, `write`.
 - Status codes: 400 bad input, 401 not signed in, 403 not allowed, 404 not found, 409 conflict (standby, frozen, no space, wrong state).
-- Uploads: `POST /files?project=P&name=file.ext` with the raw bytes as body. For big or flaky links use the resumable flow: `POST /uploads`, then `PUT /uploads/{id}` chunks with `X-Offset`, then `POST /uploads/{id}/complete`.
+- Uploads: `POST /files?project=P&name=file.ext` with the raw bytes as body. For big or flaky links use the resumable flow: `POST /uploads`, then `PUT /uploads/{id}` chunks with `X-Offset`, then `POST /uploads/{id}/complete`. There is no size cap; state survives a server restart; 507 means not enough space. See LARGE-FILES.md.
 - Downloads support HTTP `Range`. Reads fail over to another copy automatically.
 
 ## Example
@@ -105,6 +105,7 @@ curl -sk -H "Authorization: Bearer $TOKEN" 'https://HOST:8443/api/v1/search?q=sc
 | POST | `/api/v1/uploads` | write | Start a resumable upload. Returns upload_id. Then PUT chunks and POST complete. Body: `{project, name, size, tags, ...}`. |
 | GET | `/api/v1/uploads/{id}` | write | Bytes received so far (use to resume). |
 | PUT | `/api/v1/uploads/{id}` | write | Append a chunk. Header X-Offset must equal the bytes already received. |
+| DELETE | `/api/v1/uploads/{id}` | write | Abort a resumable upload and delete the staged bytes. |
 | POST | `/api/v1/uploads/{id}/complete` | write | Finish: verifies size, then stores the file on all copies. |
 
 ## High availability

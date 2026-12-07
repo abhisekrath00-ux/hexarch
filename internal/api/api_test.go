@@ -86,7 +86,7 @@ func setup(t *testing.T) (*cl, *core.App) {
 }
 
 func TestAPIEndToEnd(t *testing.T) {
-	c, _ := setup(t)
+	c, capp := setup(t)
 	if m := c.must(200, "GET", "/api/v1/setup/status", nil); m["needs_setup"] != true {
 		t.Fatal("expected needs_setup")
 	}
@@ -173,6 +173,35 @@ func TestAPIEndToEnd(t *testing.T) {
 	if code != 201 {
 		t.Fatalf("complete %d %s", code, b)
 	}
+	// v1.4: no size cap. A declared 1 TB file that cannot fit is refused up front with 507 and
+	// writes nothing; chunk state survives a server restart; a chunk past the declared size is refused.
+	code, b = c.do("POST", "/api/v1/uploads", map[string]any{"project": "Proj", "name": "huge.bin", "size": int64(1) << 40}, nil)
+	if code != 507 || !strings.Contains(string(b), "not enough space") {
+		t.Fatalf("1 TB declared on a tiny set: %d %s", code, b)
+	}
+	up2 := c.must(200, "POST", "/api/v1/uploads", map[string]any{"project": "Proj", "name": "r.bin", "size": 10})
+	u2 := up2["upload_id"].(string)
+	c.do("PUT", "/api/v1/uploads/"+u2, []byte("01234"), map[string]string{"X-Offset": "0"})
+	srv2 := httptest.NewServer(New(capp, nil, "test").Handler()) // "restart": a new server, empty memory
+	defer srv2.Close()
+	old := c.url
+	c.url = srv2.URL
+	st = c.must(200, "GET", "/api/v1/uploads/"+u2, nil)
+	if st["received"].(float64) != 5 {
+		t.Fatalf("resume after restart: %+v", st)
+	}
+	code, _ = c.do("PUT", "/api/v1/uploads/"+u2, []byte("56789ABC"), map[string]string{"X-Offset": "5"})
+	if code != 413 {
+		t.Fatalf("chunk past declared size: %d", code)
+	}
+	c.do("PUT", "/api/v1/uploads/"+u2, []byte("56789"), map[string]string{"X-Offset": "5"})
+	code, b = c.do("POST", "/api/v1/uploads/"+u2+"/complete", nil, nil)
+	if code != 201 {
+		t.Fatalf("complete after restart %d %s", code, b)
+	}
+	c.url = old
+	c.must(404, "GET", "/api/v1/uploads/up-123456789", nil)
+	c.must(404, "GET", "/api/v1/uploads/..%2f..%2fetc", nil)
 	// trash and restore
 	c.must(409, "DELETE", "/api/v1/files/"+id, nil) // direct delete is gone
 	c.must(200, "PUT", "/api/v1/files/"+id+"/tags", map[string]any{"tags": []string{"x"}})
