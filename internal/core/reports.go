@@ -18,11 +18,11 @@ func (a *App) WriteAuditCSV(w io.Writer, from, to int64) (int, error) {
 	var args []any
 	if from > 0 {
 		q += ` AND ts>=?`
-		args = append(args, from)
+		args = append(args, from*1000)
 	}
 	if to > 0 {
 		q += ` AND ts<=?`
-		args = append(args, to)
+		args = append(args, to*1000)
 	}
 	q += ` ORDER BY id`
 	rows, err := a.DB.Query(q, args...)
@@ -36,7 +36,7 @@ func (a *App) WriteAuditCSV(w io.Writer, from, to int64) (int, error) {
 		if err := rows.Scan(&r.ID, &r.TS, &r.User, &r.IP, &r.Action, &r.Object, &r.Result, &r.Detail, &r.Hash); err != nil {
 			return n, err
 		}
-		cw.Write([]string{strconv.FormatInt(r.ID, 10), time.Unix(r.TS, 0).UTC().Format(time.RFC3339), csvSafe(r.User), r.IP, r.Action, csvSafe(r.Object), r.Result, csvSafe(r.Detail), r.Hash})
+		cw.Write([]string{strconv.FormatInt(r.ID, 10), time.UnixMilli(r.TS).UTC().Format(time.RFC3339), csvSafe(r.User), r.IP, r.Action, csvSafe(r.Object), r.Result, csvSafe(r.Detail), r.Hash})
 		n++
 	}
 	cw.Flush()

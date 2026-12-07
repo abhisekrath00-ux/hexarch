@@ -136,6 +136,14 @@ func (s *Server) serve(rt Route, w http.ResponseWriter, r *http.Request) {
 			jerr(w, 403, "password change required")
 			return
 		}
+		if u.TokenScope == "read" && r.Method != "GET" && r.Method != "HEAD" {
+			jerr(w, 403, "this API key is read-only")
+			return
+		}
+		if (u.TokenScope == "read" || u.TokenScope == "write") && rt.Role == Admin {
+			jerr(w, 403, "this API key cannot use administration routes")
+			return
+		}
 		if need := permFor(rt); need != "" && !s.App.Has(u, need) {
 			jerr(w, 403, "permission required: "+need)
 			return

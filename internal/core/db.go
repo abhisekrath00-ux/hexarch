@@ -66,6 +66,9 @@ CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit(ts);
 CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, set_id TEXT DEFAULT '', target_disk TEXT DEFAULT '', source_disk TEXT DEFAULT '',
   state TEXT DEFAULT 'queued', total_files INTEGER DEFAULT 0, files_done INTEGER DEFAULT 0, total_bytes INTEGER DEFAULT 0, bytes_done INTEGER DEFAULT 0,
   errors INTEGER DEFAULT 0, params TEXT DEFAULT '{}', report TEXT DEFAULT '', created INTEGER, started INTEGER DEFAULT 0, finished INTEGER DEFAULT 0, message TEXT DEFAULT '', created_by TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS token_scopes(token_id INTEGER PRIMARY KEY, scope TEXT DEFAULT 'full', expires INTEGER DEFAULT 0, projects TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS webhooks(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, url TEXT, secret TEXT, events TEXT DEFAULT '*', enabled INTEGER DEFAULT 1, created INTEGER,
+  last_at INTEGER DEFAULT 0, last_status TEXT DEFAULT '', failures INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS bitlocker_keys(disk_id TEXT PRIMARY KEY, sealed TEXT, created INTEGER, note TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS saved_searches(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, name TEXT, query TEXT, created INTEGER);
 CREATE TABLE IF NOT EXISTS recent_searches(user_id INTEGER, q TEXT, ts INTEGER);

@@ -3,6 +3,7 @@ package api
 import (
 	"archive/zip"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -109,19 +110,26 @@ func (s *Server) table() []Route {
 	add("GET", "/me/tokens", Any, "Auth", "List own API tokens (the secret is shown only once at creation).", func(c *Ctx) { c.ok(a.ListAPITokens(c.User.ID)) })
 	add("POST", "/me/tokens", Any, "Auth", "Create an API token. The token is returned once.", func(c *Ctx) {
 		var b struct {
-			Name string `json:"name"`
+			Name     string `json:"name"`
+			Scope    string `json:"scope"`
+			Days     int    `json:"expires_days"`
+			Projects string `json:"projects"`
 		}
 		if !c.in(&b) {
 			return
 		}
-		t, err := a.CreateAPIToken(c.User.ID, b.Name)
+		if c.User.TokenScope != "" && c.User.TokenScope != "full" {
+			c.bad(errors.New("a limited API key cannot create keys"))
+			return
+		}
+		t, err := a.CreateScopedToken(c.User.ID, b.Name, b.Scope, b.Days, b.Projects)
 		if err != nil {
 			c.bad(err)
 			return
 		}
-		a.Audit(c.uname(), c.ip(), "token.create", b.Name, "ok", "")
+		a.Audit(c.uname(), c.ip(), "token.create", b.Name, "ok", "scope "+b.Scope)
 		c.ok(map[string]any{"token": t})
-	}, "", "{name}")
+	}, "", "{name, scope: read|write|full, expires_days, projects}")
 	add("DELETE", "/me/tokens/{id}", Any, "Auth", "Delete an API token.", func(c *Ctx) {
 		a.DeleteAPIToken(c.User.ID, c.num())
 		c.done()
@@ -633,6 +641,30 @@ func (s *Server) table() []Route {
 		}
 		c.ok(rep)
 	}, "format")
+
+	add("GET", "/webhooks", Admin, "Integration", "List outbound webhooks.", func(c *Ctx) { c.ok(a.ListWebhooks()) })
+	add("POST", "/webhooks", Admin, "Integration", "Create a webhook. Events are sent as signed JSON (header X-HexArch-Signature: sha256=HMAC of the body with the secret). The secret is returned once.", func(c *Ctx) {
+		var b struct{ Name, URL, Events string }
+		if !c.in(&b) {
+			return
+		}
+		sec, id, err := a.CreateWebhook(b.Name, b.URL, b.Events)
+		if err != nil {
+			c.bad(err)
+			return
+		}
+		a.Audit(c.uname(), c.ip(), "webhook.create", b.Name, "ok", b.URL)
+		c.ok(map[string]any{"id": id, "secret": sec})
+	}, "", "{name, url, events: comma list or *}")
+	add("DELETE", "/webhooks/{id}", Admin, "Integration", "Delete a webhook.", func(c *Ctx) {
+		a.DB.Exec(`DELETE FROM webhooks WHERE id=?`, c.num())
+		a.Audit(c.uname(), c.ip(), "webhook.delete", strconv.FormatInt(c.num(), 10), "ok", "")
+		c.done()
+	})
+	add("POST", "/webhooks/{id}/test", Admin, "Integration", "Send a test event now and report the result.", func(c *Ctx) {
+		c.ok(a.TestWebhook(c.num()))
+	})
+	add("GET", "/events", Any, "Integration", "List the event names a webhook can subscribe to.", func(c *Ctx) { c.ok(core.EventNames) })
 
 	// ---- network, time, host, logs, metrics
 	add("GET", "/network", Admin, "Network", "Interfaces, addresses, gateway, DNS, detected network manager, pending change.", func(c *Ctx) { c.ok(a.NetworkState()) })

@@ -192,10 +192,12 @@ func (a *App) runJob(ctx context.Context, j *JobRec) {
 			return
 		}
 		a.DB.Exec(`UPDATE jobs SET state='failed', finished=?, message=? WHERE id=?`, now(), err.Error(), j.ID)
+		a.Emit("job.failed", map[string]any{"id": j.ID, "kind": j.Kind, "set": j.SetID, "error": err.Error()})
 		a.Alert("CRITICAL", "job.failed", fmt.Sprintf("%s job %d", j.Kind, j.ID), fmt.Sprintf("%s of set %s failed: %v", j.Kind, j.SetID, err), "Open the Jobs page for details; fix the cause and retry.", "")
 		return
 	}
 	a.DB.Exec(`UPDATE jobs SET state='done', finished=? WHERE id=?`, now(), j.ID)
+	a.Emit("job.done", map[string]any{"id": j.ID, "kind": j.Kind, "set": j.SetID})
 }
 
 // ---------------------------------------------------------------- rate limit

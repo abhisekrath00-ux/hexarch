@@ -1,6 +1,13 @@
 package api
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -58,6 +65,41 @@ func TestOpsEndpoints(t *testing.T) {
 	}
 	if code, b := adm.do("GET", "/api/v1/reports/compliance?format=html", nil, nil); code != 200 || !strings.Contains(string(b), "<h1>") || !strings.Contains(string(b), "intact") {
 		t.Fatalf("html report %d", code)
+	}
+	// scoped API keys
+	k := adm.must(200, "POST", "/api/v1/me/tokens", map[string]any{"name": "ro", "scope": "read", "expires_days": 1})["token"].(string)
+	ro := &cl{}
+	*ro = *adm
+	ro.tok = k
+	ro.must(200, "GET", "/api/v1/summary", nil)
+	ro.must(403, "POST", "/api/v1/users", map[string]any{"name": "x"})
+	ro.must(403, "POST", "/api/v1/me/tokens", map[string]any{"name": "again"})
+	wk := adm.must(200, "POST", "/api/v1/me/tokens", map[string]any{"name": "w", "scope": "write"})["token"].(string)
+	ro.tok = wk
+	ro.must(403, "GET", "/api/v1/webhooks", nil)
+	adm.must(400, "POST", "/api/v1/me/tokens", map[string]any{"name": "bad", "scope": "root"})
+	// webhooks: signed delivery to a local receiver
+	got := make(chan string, 4)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got <- r.Header.Get("X-HexArch-Event") + "|" + r.Header.Get("X-HexArch-Signature") + "|" + string(b)
+	}))
+	defer srv.Close()
+	adm.must(400, "POST", "/api/v1/webhooks", map[string]any{"name": "n", "url": "ftp://x"})
+	wh := adm.must(200, "POST", "/api/v1/webhooks", map[string]any{"name": "recv", "url": srv.URL, "events": "test,alert"})
+	secret := wh["secret"].(string)
+	id := int(wh["id"].(float64))
+	adm.must(200, "POST", fmt.Sprintf("/api/v1/webhooks/%d/test", id), nil)
+	select {
+	case m := <-got:
+		parts := strings.SplitN(m, "|", 3)
+		mac := hmac.New(sha256.New, []byte(secret))
+		mac.Write([]byte(parts[2]))
+		if parts[0] != "test" || parts[1] != "sha256="+hex.EncodeToString(mac.Sum(nil)) {
+			t.Fatalf("bad webhook %v", parts)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("webhook not delivered")
 	}
 	// permissions: a standard user cannot see logs, metrics or the network page
 	adm.must(200, "POST", "/api/v1/users", map[string]any{"name": "bob", "password": "Temp-Passw0rd!1", "role": "standard"})

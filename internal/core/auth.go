@@ -26,6 +26,9 @@ type User struct {
 	LastLogin   int64  `json:"last_login"`
 	LockedUntil int64  `json:"locked_until"`
 	Email       string `json:"email"`
+	// TokenScope is set when the request came in with a scoped API key: read, write or full.
+	TokenScope    string   `json:"-"`
+	TokenProjects []string `json:"-"`
 }
 
 var ErrAuth = errors.New("invalid user name or password")
@@ -216,14 +219,22 @@ func (a *App) SessionUser(tok string) (*User, error) {
 	}
 	if strings.HasPrefix(tok, "hxa_") {
 		var uid int64
-		if err := a.DB.QueryRow(`SELECT user_id FROM api_tokens WHERE token_hash=?`, hashToken(tok)).Scan(&uid); err != nil {
+		var tid int64
+		if err := a.DB.QueryRow(`SELECT id,user_id FROM api_tokens WHERE token_hash=?`, hashToken(tok)).Scan(&tid, &uid); err != nil {
 			return nil, ErrAuth
+		}
+		scope, exp, projs := "full", int64(0), ""
+		a.DB.QueryRow(`SELECT scope,expires,projects FROM token_scopes WHERE token_id=?`, tid).Scan(&scope, &exp, &projs)
+		if exp > 0 && exp < now() {
+			return nil, errors.New("api key expired")
 		}
 		a.DB.Exec(`UPDATE api_tokens SET last_used=? WHERE token_hash=?`, now(), hashToken(tok))
 		u, err := a.GetUser(uid)
 		if err != nil || u.Disabled {
 			return nil, ErrAuth
 		}
+		u.TokenScope = scope
+		u.TokenProjects = splitList(projs)
 		return u, nil
 	}
 	var uid, exp int64
@@ -310,9 +321,34 @@ func (a *App) DeleteUser(id int64) error {
 }
 
 func (a *App) CreateAPIToken(uid int64, name string) (string, error) {
+	return a.CreateScopedToken(uid, name, "full", 0, "")
+}
+
+// CreateScopedToken makes an API key limited to a scope (read: GET only; write: files and jobs but
+// no administration; full: whatever the owner can do), an optional expiry in days and an optional
+// comma-separated project list.
+func (a *App) CreateScopedToken(uid int64, name, scope string, days int, projects string) (string, error) {
+	if scope == "" {
+		scope = "full"
+	}
+	if scope != "read" && scope != "write" && scope != "full" {
+		return "", errors.New("scope must be read, write or full")
+	}
+	if strings.TrimSpace(name) == "" {
+		return "", errors.New("a name is required")
+	}
 	tok := "hxa_" + randToken()
-	_, err := a.DB.Exec(`INSERT INTO api_tokens(user_id,name,token_hash,created) VALUES(?,?,?,?)`, uid, name, hashToken(tok), now())
-	return tok, err
+	res, err := a.DB.Exec(`INSERT INTO api_tokens(user_id,name,token_hash,created) VALUES(?,?,?,?)`, uid, name, hashToken(tok), now())
+	if err != nil {
+		return "", err
+	}
+	id, _ := res.LastInsertId()
+	var exp int64
+	if days > 0 {
+		exp = now() + int64(days)*86400
+	}
+	a.DB.Exec(`INSERT INTO token_scopes(token_id,scope,expires,projects) VALUES(?,?,?,?)`, id, scope, exp, strings.Join(splitList(projects), ","))
+	return tok, nil
 }
 
 type APIToken struct {
@@ -320,6 +356,9 @@ type APIToken struct {
 	Name     string `json:"name"`
 	Created  int64  `json:"created"`
 	LastUsed int64  `json:"last_used"`
+	Scope    string `json:"scope"`
+	Expires  int64  `json:"expires"`
+	Projects string `json:"projects"`
 }
 
 func (a *App) ListAPITokens(uid int64) []APIToken {
@@ -332,17 +371,23 @@ func (a *App) ListAPITokens(uid int64) []APIToken {
 	for rows.Next() {
 		var t APIToken
 		rows.Scan(&t.ID, &t.Name, &t.Created, &t.LastUsed)
+		t.Scope = "full"
+		a.DB.QueryRow(`SELECT scope,expires,projects FROM token_scopes WHERE token_id=?`, t.ID).Scan(&t.Scope, &t.Expires, &t.Projects)
 		out = append(out, t)
 	}
 	return out
 }
 
 func (a *App) DeleteAPIToken(uid, id int64) {
+	a.DB.Exec(`DELETE FROM token_scopes WHERE token_id IN (SELECT id FROM api_tokens WHERE id=? AND user_id=?)`, id, uid)
 	a.DB.Exec(`DELETE FROM api_tokens WHERE id=? AND user_id=?`, id, uid)
 }
 
 // CanRead reports whether the user may see files of the project.
 func (a *App) CanRead(u *User, project string) bool {
+	if !tokenProjectOK(u, project) {
+		return false
+	}
 	if a.Has(u, "files.read_all") || a.Has(u, "files.write_all") {
 		return true
 	}
@@ -357,6 +402,9 @@ func (a *App) CanRead(u *User, project string) bool {
 }
 
 func (a *App) CanWrite(u *User, project string) bool {
+	if !tokenProjectOK(u, project) {
+		return false
+	}
 	if a.Has(u, "files.write_all") {
 		return true
 	}
@@ -406,4 +454,17 @@ func (a *App) Grants(uid int64) []Grant {
 func (a *App) PurgeSessions() {
 	a.DB.Exec(`DELETE FROM sessions WHERE expires<?`, now())
 	_ = time.Now
+}
+
+// tokenProjectOK enforces the project list of a scoped API key.
+func tokenProjectOK(u *User, project string) bool {
+	if len(u.TokenProjects) == 0 {
+		return true
+	}
+	for _, p := range u.TokenProjects {
+		if strings.EqualFold(p, project) {
+			return true
+		}
+	}
+	return false
 }

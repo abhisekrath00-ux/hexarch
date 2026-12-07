@@ -212,6 +212,7 @@ func (n *defaultNotifier) Notify(al AlertRec, repeat bool) {
 	if addr := a.DB.Setting("snmp_trap_addr"); addr != "" {
 		sendSNMPTrap(addr, a.DB.Setting("snmp_community"), al.Level+": "+al.Subject+" - "+oneLine(al.Message))
 	}
+	a.Emit("alert", map[string]any{"level": al.Level, "kind": al.Kind, "subject": al.Subject, "message": al.Message, "what_to_do": al.WhatToDo})
 	if u := a.DB.Setting("webhook_url"); u != "" {
 		body := fmt.Sprintf(`{"level":%q,"subject":%q,"message":%q,"what_to_do":%q,"ts":%d}`, al.Level, al.Subject, al.Message, al.WhatToDo, al.TS)
 		cl := http.Client{Timeout: 5 * time.Second}

@@ -697,6 +697,7 @@ func (a *App) Put(req PutReq) (*FileRec, error) {
 		a.Audit(req.User, "", "file.duplicate", id, "flagged", "duplicate of "+dupOf)
 	}
 	a.asyncDerive(rec)
+	a.Emit("file.stored", map[string]any{"id": rec.ID, "name": rec.Name, "project": rec.Project, "size": rec.Size, "sha256": rec.SHA256, "copies": len(okDisks)})
 	return rec, nil
 }
 
