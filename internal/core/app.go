@@ -147,6 +147,7 @@ type App struct {
 	activeWrites atomic.Int64
 	metaCache    sync.Map // disk root -> cachedMeta
 	permCache    sync.Map // role name -> permission set
+	tstate       timeState
 }
 
 type diskStat struct {
@@ -254,6 +255,9 @@ func (a *App) Start() {
 	a.Go(a.jobRunner)
 	a.Go(a.haLoop)
 	a.Go(a.hotFolderLoop)
+	a.Go(a.hostLoop)
+	a.Go(a.timeLoop)
+	a.startLogStore()
 }
 
 // recoverOnStart clears stale temp files and resumes interrupted jobs.

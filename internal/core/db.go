@@ -70,6 +70,8 @@ CREATE TABLE IF NOT EXISTS bitlocker_keys(disk_id TEXT PRIMARY KEY, sealed TEXT,
 CREATE TABLE IF NOT EXISTS saved_searches(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, name TEXT, query TEXT, created INTEGER);
 CREATE TABLE IF NOT EXISTS recent_searches(user_id INTEGER, q TEXT, ts INTEGER);
 CREATE TABLE IF NOT EXISTS orphans(path TEXT, disk_id TEXT, size INTEGER, found INTEGER, state TEXT DEFAULT 'new', PRIMARY KEY(path, disk_id));
+CREATE TABLE IF NOT EXISTS logs(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, level TEXT, src TEXT DEFAULT '', msg TEXT);
+CREATE INDEX IF NOT EXISTS idx_logs_ts ON logs(ts);
 CREATE TABLE IF NOT EXISTS metrics(ts INTEGER, k TEXT, v REAL);
 CREATE INDEX IF NOT EXISTS idx_metrics ON metrics(k, ts);
 CREATE TABLE IF NOT EXISTS ingest_creds(endpoint TEXT, user TEXT, pass_hash TEXT, project TEXT DEFAULT '', PRIMARY KEY(endpoint, user));
@@ -176,6 +178,18 @@ var Defaults = map[string]string{
 	"health_poll_seconds":            "10",
 	"filesystem_policy":              "ntfs",
 	"max_path_len":                   "240",
+	"log_retention_days":             "90",
+	"metrics_retention_days":         "30",
+	"host_poll_seconds":              "30",
+	"host_temp_warn_c":               "75",
+	"host_temp_crit_c":               "90",
+	"shutdown_command":               "systemctl poweroff",
+	"time_mode":                      "host",
+	"ntp_servers":                    "",
+	"ntp_server_enabled":             "false",
+	"ntp_server_listen":              ":123",
+	"time_drift_warn_ms":             "1000",
+	"time_drift_crit_ms":             "60000",
 	"free_warn_pct":                  "15",
 	"alert_repeat_minutes":           "15",
 	"alert_escalate_minutes":         "60",
