@@ -26,11 +26,17 @@ import (
 
 var version = "1.0.0"
 
+// stopCh lets the Windows service wrapper ask serve to shut down.
+var stopCh = make(chan struct{})
+
 const defaultConfig = "/etc/hexarch/config.json"
 
 func main() {
-	if len(os.Args) < 2 {
+	if len(os.Args) < 2 && !isWindowsService() {
 		usage()
+		return
+	}
+	if runAsWindowsService() {
 		return
 	}
 	cmd := os.Args[1]
@@ -129,6 +135,7 @@ func serve(path string) {
 	case e := <-errc:
 		log.Fatalf("server: %v", e)
 	case <-sig:
+	case <-stopCh:
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
