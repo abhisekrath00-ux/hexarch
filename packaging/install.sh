@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# HexArch installer for Linux (Debian, Ubuntu, Proxmox VM guests, RHEL family).
+# Usage:  sudo ./install.sh [--yes] [--disks GLOB] [--host NAME] [--no-start] [--no-systemd]
+# Run from the unpacked release folder (it needs the 'hexarch' binary next to it).
+# Testing: set HEXARCH_ROOT=/some/dir to install into a staging folder without root.
+set -euo pipefail
+
+ROOT="${HEXARCH_ROOT:-}"
+YES=0; DISKS="/srv/hexarch/disks/*"; HOST=""; START=1; SYSTEMD=1
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --yes|-y) YES=1;; --disks) DISKS="$2"; shift;; --host) HOST="$2"; shift;;
+    --no-start) START=0;; --no-systemd) SYSTEMD=0;; -h|--help) sed -n 2,6p "$0"; exit 0;;
+    *) echo "unknown option $1"; exit 2;;
+  esac; shift
+done
+
+C0=$'\e[0m'; CB=$'\e[1m'; CD=$'\e[2m'; CC=$'\e[38;5;75m'; CG=$'\e[38;5;78m'; CE=$'\e[38;5;203m'; CY=$'\e[38;5;221m'
+say(){ printf '  %s%s%s\n' "$CC" "$*" "$C0"; }
+ok(){ printf '  %s✓%s %s\n' "$CG" "$C0" "$*"; }
+die(){ printf '  %s✗ %s%s\n' "$CE" "$*" "$C0"; exit 1; }
+step(){ local m="$1"; shift; local f=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏'); "$@" >/tmp/hexarch-install.log 2>&1 & local p=$! i=0
+  while kill -0 $p 2>/dev/null; do printf '\r  %s%s%s %s' "$CC" "${f[i++%10]}" "$C0" "$m"; sleep .08; done
+  if wait $p; then printf '\r  %s✓%s %s\n' "$CG" "$C0" "$m"; else printf '\r  %s✗%s %s\n' "$CE" "$C0" "$m"; tail -5 /tmp/hexarch-install.log; exit 1; fi; }
+
+clear 2>/dev/null || true
+printf '%s' "$CB"
+cat <<'ART'
+ _   _               _             _     
+| | | | _____  __   / \   _ __ ___| |__  
+| |_| |/ _ \ \/ /  / _ \ | '__/ __| '_ \ 
+|  _  |  __/>  <  / ___ \| | | (__| | | |
+|_| |_|\___/_/\_\/_/   \_\_|  \___|_| |_|
+ART
+printf '%s  archival storage installer\n  Made with ❤️  by Hexmon Technology%s\n\n' "$C0$CD" "$C0"
+
+[ -z "$ROOT" ] && [ "$(id -u)" -ne 0 ] && die "run as root: sudo ./install.sh"
+[ "$(uname -s)" = Linux ] || die "this installer is for Linux; use install.ps1 on Windows"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+BIN="$HERE/hexarch"; [ -x "$BIN" ] || BIN="$HERE/../hexarch"; [ -x "$BIN" ] || die "hexarch binary not found next to install.sh"
+"$BIN" version >/dev/null 2>&1 || die "the hexarch binary does not run on this machine (wrong CPU type?)"
+
+[ -z "$HOST" ] && HOST="$(hostname -f 2>/dev/null || hostname)"
+if [ "$YES" -eq 0 ]; then
+  read -r -p "  Server name or IP clients will use [$HOST]: " a; [ -n "$a" ] && HOST="$a"
+  read -r -p "  Where are the archive disks mounted? (glob) [$DISKS]: " a; [ -n "$a" ] && DISKS="$a"
+fi
+
+CONF="$ROOT/etc/hexarch"; DATA="$ROOT/var/lib/hexarch"; PREFIX="$ROOT/usr/local/bin"
+step "creating folders" bash -c "mkdir -p '$CONF' '$DATA' '$PREFIX' '$ROOT/srv/hexarch/disks'"
+if [ -z "$ROOT" ]; then id hexarch >/dev/null 2>&1 || step "creating service user" useradd --system --home "$DATA" --shell /usr/sbin/nologin hexarch; fi
+step "installing program" install -m 0755 "$BIN" "$PREFIX/hexarch"
+if [ ! -f "$CONF/config.json" ]; then
+  cat >"$CONF/config.json" <<JSON
+{
+  "node_id": "$(hostname -s)",
+  "role": "active",
+  "data_dir": "/var/lib/hexarch",
+  "listen": ":8443",
+  "public_host": "$HOST",
+  "disk_globs": ["$DISKS"]
+}
+JSON
+  ok "wrote $CONF/config.json"
+else ok "kept your existing $CONF/config.json"; fi
+[ -z "$ROOT" ] && chown -R hexarch:hexarch "$DATA" && chown root:hexarch "$CONF/config.json" && chmod 640 "$CONF/config.json"
+
+if [ -z "$ROOT" ]; then
+  PM=""; command -v apt-get >/dev/null && PM="apt-get install -y smartmontools sg3-utils"; command -v dnf >/dev/null && PM="dnf install -y smartmontools sg3_utils"
+  [ -n "$PM" ] && step "installing disk tools (smartctl, sg_ses)" bash -c "$PM" || say "install smartmontools and sg3_utils for SMART and bay LEDs"
+fi
+
+if [ "$SYSTEMD" -eq 1 ] && [ -z "$ROOT" ] && command -v systemctl >/dev/null; then
+  cat >/etc/systemd/system/hexarch.service <<'UNIT'
+[Unit]
+Description=HexArch archival storage
+After=network-online.target local-fs.target
+Wants=network-online.target
+
+[Service]
+User=hexarch
+Group=hexarch
+ExecStart=/usr/local/bin/hexarch serve --config /etc/hexarch/config.json
+Restart=on-failure
+RestartSec=5
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  step "registering the service" systemctl daemon-reload
+  if [ "$START" -eq 1 ]; then step "starting HexArch" bash -c "systemctl enable --now hexarch && sleep 2 && systemctl is-active hexarch"; fi
+else say "systemd not used: start with  hexarch serve --config $CONF/config.json"; fi
+
+printf '\n  %sHexArch is installed.%s\n\n' "$CG$CB" "$C0"
+printf '  Open   %shttps://%s:8443%s  and create the administrator (first run).\n' "$CC" "$HOST" "$C0"
+printf '  Trust  copy %s/var/lib/hexarch/tls/ca.crt to your PCs to remove the browser warning.\n' "$ROOT"
+printf '  Menu   run %shexarch menu --config /etc/hexarch/config.json%s any time.\n' "$CC" "$C0"
+printf '  Disks  initialise them in the web UI (Enclosure page) or mount them under %s.\n\n' "$DISKS"
+if [ "$YES" -eq 0 ] && [ -z "$ROOT" ] && [ -t 0 ]; then read -r -p "  Open the menu now? [Y/n] " a; [ "${a:-Y}" != n ] && exec "$PREFIX/hexarch" menu --config /etc/hexarch/config.json; fi

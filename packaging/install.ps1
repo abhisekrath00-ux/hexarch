@@ -1,0 +1,50 @@
+<#
+ HexArch installer for Windows Server / Windows 10+.
+ Run in an elevated PowerShell from the unpacked release folder:
+   powershell -ExecutionPolicy Bypass -File .\install.ps1 [-Host name] [-Disks 'D:\\ARCH*,E:\\ARCH*'] [-Yes]
+ Installs hexarch.exe as the Windows service "HexArch" and opens firewall port 8443.
+#>
+param([string]$HostName = "", [string]$Disks = "", [switch]$Yes, [switch]$NoStart)
+$ErrorActionPreference = "Stop"
+function Say($m){ Write-Host "  $m" -ForegroundColor Cyan }
+function Ok($m){ Write-Host "  [ok] $m" -ForegroundColor Green }
+Clear-Host
+@'
+ _   _               _             _     
+| | | | _____  __   / \   _ __ ___| |__  
+| |_| |/ _ \ \/ /  / _ \ | '__/ __| '_ \ 
+|  _  |  __/>  <  / ___ \| | | (__| | | |
+|_| |_|\___/_/\_\/_/   \_\_|  \___|_| |_|
+'@ | Write-Host -ForegroundColor Magenta
+Write-Host "  archival storage installer" -ForegroundColor DarkGray
+Write-Host "  Made with love by Hexmon Technology`n" -ForegroundColor DarkGray
+
+if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw "Run PowerShell as Administrator." }
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$exe = Join-Path $here "hexarch.exe"
+if (-not (Test-Path $exe)) { throw "hexarch.exe not found next to install.ps1" }
+if (-not $HostName) { $HostName = [System.Net.Dns]::GetHostName() }
+if (-not $Yes) {
+  $a = Read-Host "  Server name or IP clients will use [$HostName]"; if ($a) { $HostName = $a }
+  $a = Read-Host "  Archive disk folders, comma separated (e.g. D:\ARCH*,E:\ARCH*)"; if ($a) { $Disks = $a }
+}
+$dir = "$env:ProgramFiles\HexArch"; $data = "$env:ProgramData\HexArch"
+New-Item -ItemType Directory -Force $dir, $data | Out-Null
+Copy-Item $exe "$dir\hexarch.exe" -Force; Ok "program copied to $dir"
+$globs = @(); if ($Disks) { $globs = $Disks.Split(",") | ForEach-Object { $_.Trim() } }
+$cfgPath = "$data\config.json"
+if (-not (Test-Path $cfgPath)) {
+  $cfg = [ordered]@{ node_id = $env:COMPUTERNAME; role = "active"; data_dir = "$data\data"; listen = ":8443"; public_host = $HostName; disk_globs = $globs }
+  $cfg | ConvertTo-Json | Set-Content -Encoding UTF8 $cfgPath; Ok "wrote $cfgPath"
+} else { Ok "kept your existing $cfgPath" }
+$svc = Get-Service HexArch -ErrorAction SilentlyContinue
+if ($svc) { Stop-Service HexArch -ErrorAction SilentlyContinue; sc.exe delete HexArch | Out-Null; Start-Sleep 2 }
+New-Service -Name HexArch -DisplayName "HexArch archival storage" -BinaryPathName "`"$dir\hexarch.exe`" serve --config `"$cfgPath`"" -StartupType Automatic | Out-Null
+sc.exe failure HexArch reset= 86400 actions= restart/5000/restart/5000/restart/30000 | Out-Null
+New-NetFirewallRule -DisplayName "HexArch web" -Direction Inbound -Protocol TCP -LocalPort 8443 -Action Allow -ErrorAction SilentlyContinue | Out-Null
+Ok "service registered, firewall port 8443 opened"
+if (-not $NoStart) { Start-Service HexArch; Start-Sleep 2; Ok "service is $((Get-Service HexArch).Status)" }
+Write-Host "`n  HexArch is installed." -ForegroundColor Green
+Write-Host "  Open   https://${HostName}:8443 and create the administrator (first run)."
+Write-Host "  Trust  copy $data\data\tls\ca.crt to client PCs to remove the browser warning."
+Write-Host "  Menu   & '$dir\hexarch.exe' menu --config '$cfgPath'`n"
