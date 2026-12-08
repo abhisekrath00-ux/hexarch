@@ -11,6 +11,39 @@ adds 19 pass / 0 fail / 1 skip. Cases marked **manual** need your hardware and w
 written without it; a failure can be a bug in HexArch or in these instructions.
 Report both the same way.
 
+## Simulation results (v1.21.1, two isolated nodes, real installers)
+
+Every case except C2 ran in a two-machine simulation: two user+mount namespaces
+as the "servers", real PostgreSQL 16 clusters, the real install and enable
+scripts, a simulated JBOD (ext4 bind mounts instead of NTFS devices), a TCP
+proxy as the VIP, and a script fence device. Four product bugs were found and
+fixed before the passes below (replication user name in the scripts, ALTER
+SYSTEM batching in enable-ha, TLS-verifying peer health check, restart role
+amnesia); they are in the v1.21.1 changelog.
+
+| ID | Sim result | Measured |
+|---|---|---|
+| C1 | PASS (after the script fixes above) | both install scripts RC 0 on fresh nodes |
+| C2 | SKIP | needs the real offline bundle; not simulated |
+| C3 | PASS | lag 0-0.18 s idle |
+| C4 | PASS | 3 bays mounted on the active, 0 on the standby |
+| C5 | PASS | standby sign-in + authed reads on the replica |
+| C6 | PASS | pair-check all green |
+| C7 | PASS | 50 MB through the VIP in 1.6 s |
+| C8 | PASS | takeover 0.36 s; VIP moved in ~5 s; file byte-identical; audit intact |
+| C9 | PASS | 8 MB write visible on the replica in < 4 s, lag 0 |
+| C10 | PASS | pg_rewind rejoin 1.1 s, streaming as hexarch_s2 |
+| C11 | PASS | switchover ack 0.37 s; VIP moved in 5.0 s; file verified |
+| C12 | PASS | detection to fence+promote+mount+VIP+active ~15 s |
+| C13 | PASS | ha.peer.down warning after 3 failed checks (~15 s); no takeover without fence |
+| C14 | PASS | standalone with data -> enable-ha -> server 2; files/users/settings intact |
+| C15 | PASS | fresh rescue node adopts the JBOD; catalog restored from the on-disk snapshot; users intact; audit chain verifies (180 records) |
+| verify-ha -switchover | PASS | 21/21 checks, byte-identical reads both directions |
+
+Not proven by the simulation (still manual): real NTFS disks and ntfs-3g, real
+by-path devices, real Docker hosts, real NIC/VIP behavior, a real fence device,
+the offline bundle (C2), and any soak.
+
 ## Rules for whoever runs the tests
 1. Run the cases in order. Do not skip silently: mark `SKIP` and say why.
 2. Paste the exact command and its complete output into the result file. Replace passwords with `***`.

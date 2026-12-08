@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.21.1
+Fixes from a full two-machine simulation of the container-HA path (two isolated nodes, real PostgreSQL clusters, real installers, simulated JBOD and VIP; all C1-C15 cases plus `verify-ha -switchover`, which passes 21/21):
+- install-server2.sh / enable-ha-on-standalone.sh: `psql -U postgres` hung or failed because the image creates only the `hexarch` role; now `-U hexarch`. enable-ha also ran its ALTER SYSTEM statements in one `psql -c`, which PG15+ wraps in a transaction (ALTER SYSTEM forbids it) and the script died before its pg_hba append and db restart; now one statement per `-c`.
+- Standby sign-in after a pg_rewind rejoin issued a token and then 401'd every call: the read-only check was only done at startup. The node now re-probes pg_is_in_recovery() on the failing write and keeps the session in memory.
+- A node that had taken over returned to standby on restart (VIP dropped, nobody active). The taken-over/released role is now persisted node-locally (ha-mode.json) and resumed at boot only when the catalog epoch still matches, the catalog is not a replica, and the peer confirms it is not active; any doubt leaves the node standby with an alert. Boot-active nodes also re-run the (idempotent) mount hook, so a host reboot brings the disks back.
+- peerAlive (the standby's health check of the active) used a TLS-verifying client against the peer's self-signed certificate, so a healthy peer always looked dead; with automatic takeover armed this would have fenced a live server. It now follows the same trust model as the other peer calls (the peer token is the credential).
+- With automatic takeover off (the default), a dead active server raised no runtime alert; and a replica standby could not persist alerts at all (read-only catalog). The standby now raises a ha.peer.down warning after N failed checks (clears on recovery), and alerts that cannot persist on a replica still log and notify, deduped on the repeat window. Note: on a replica standby, alerts are notification/log-only until takeover.
+- Boot order: the boot mount now runs before the foreign-disk check (the check can only see mounted disks), and a node that finds foreign-owned disks at boot unmounts them again and demands a takeover.
+
 ## 1.21.0
 Two-server HA on Debian 12 + Docker with PostgreSQL streaming replication, one-click failback, and an "Add a second server" wizard. A single node still runs fully standalone; HA is optional and can be added later.
 - Two one-command installers: `packaging/ha/install-server1.sh` (primary) and `packaging/ha/install-server2.sh` (standby). Each installs Docker (offline bundle first, apt second), loads the images, starts PostgreSQL, OpenSearch, chrony and the HexArch container, and wires the floating address (VIP), mount hooks and the promote command. Server 2 copies the catalog with pg_basebackup and runs as a hot standby.

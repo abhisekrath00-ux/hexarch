@@ -203,6 +203,36 @@ clusters on one machine; estimated: two real servers on one LAN):
 
 Treat the local numbers as proof of the mechanism, not of the real timings.
 
+Two-machine simulation (v1.21.1): the full path was also run on two isolated
+nodes (separate namespaces, real PostgreSQL 16 clusters, the real install
+scripts, a simulated JBOD and VIP). Measured there: planned takeover 0.36 s,
+VIP move ~5 s, one-click failback VIP move 5.0 s, unplanned kill with automatic
+takeover armed: fence + promote + mount + VIP + active in ~15 s from detection
+(3 health checks at 5 s). `verify-ha -a ... -b ... -vip ... -switchover` passes
+21/21, including byte-identical reads across both switchover directions.
+
+## Restart and shutdown behaviour
+
+- A node that took over stays active across restarts: takeover and release
+  persist the role node-locally (`ha-mode.json` in the data dir). At boot the
+  node resumes active only when the catalog epoch still matches, the local
+  catalog is not a replica, and the peer answers "not active". Any doubt (peer
+  unreachable or active) leaves the node standby with an alert; take over again
+  from the High availability page if appropriate.
+- A node that boots active re-runs `ha_mount_command` (the hook must be
+  idempotent; the shipped `hexarch-ha-disks` is), so a host reboot brings the
+  JBOD mounts back. If the check then finds the disks belong to another server
+  (for example a rescue install adopted them), it unmounts them again and the
+  node demands a takeover instead of running degraded.
+- On a replica standby the catalog is read-only, so alerts cannot persist
+  there; they still go to the log and to the configured notification channels
+  (deduped on the repeat window). After takeover they persist normally.
+- With `ha_auto_takeover` off (the default), a standby whose peer failed
+  `ha_peer_failures` health checks raises a `ha.peer.down` warning. With it on,
+  the same checks drive the fence + takeover. The health check skips TLS
+  verification for the same reason as the other peer calls: the shared peer
+  token, not the self-signed certificate, is the credential.
+
 ## Security notes
 
 - `peer_token` authenticates the node-to-peer calls (`/ha/peer-status`,
@@ -231,6 +261,18 @@ two-process suite `tests/ha/two-node-local.sh` (19 pass / 0 fail / 1 VIP skip);
 standalone mode and the standalone-to-HA helper (`TestStandaloneMode`,
 `enable-ha-on-standalone.sh` logic); the HA dashboard page and wizard (browser run,
 screenshots); both install scripts pass `bash -n` and shell review.
+
+Tested in the two-machine simulation (v1.21.1): both real install scripts end to
+end on fresh nodes (C1), replication health both views (C3), disk map and mount
+discipline (C4), the pair-check wizard (C6), upload through the VIP (C7), planned
+switchover with byte-identical reads and intact audit (C8), write-then-replicate
+(C9), pg_rewind rejoin (C10), one-click failback (C11), unplanned kill with and
+without automatic takeover armed (C12/C13), standby sign-in on the replica (C5),
+standalone-to-HA upgrade on a node holding data (C14), and the cable-move/site-loss
+rescue onto a fresh node with catalog restore from the on-disk snapshot, users
+intact, and the audit chain verifying (C15). `verify-ha -switchover` passes 21/21.
+The simulation uses ext4 bind mounts for the JBOD, a TCP proxy for the VIP, and a
+script fence device; see docs/TEST-CASES-CONTAINER-HA.md for the per-case table.
 
 Untested: real servers, a real JBOD with real by-path devices, real Docker hosts,
 the offline bundle path, ntfs-3g mounts of the real NTFS disks, a real VIP on a real
