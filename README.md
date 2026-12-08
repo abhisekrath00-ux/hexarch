@@ -34,6 +34,7 @@ Try it without any hardware: `./hexarch lab` then open http://127.0.0.1:8080 (lo
 | File | For |
 |---|---|
 | [docs/CONTAINERS.md](docs/CONTAINERS.md) | Docker Compose, passing disks in, offline bundle |
+| [docs/CONTAINER-HA.md](docs/CONTAINER-HA.md) | Primary production path: two Debian 12 servers + Docker, PostgreSQL replication, VIP, one-command installs |
 | [docs/windows/HA-WINDOWS.md](docs/windows/HA-WINDOWS.md) | Two-server HA on bare-metal Windows with the Exos JBOD: cabling, disk ownership, fencing, VIP |
 | [docs/PROXMOX-HA.md](docs/PROXMOX-HA.md) | Two-VM high availability on Proxmox: passthrough, VIP, fencing, failover |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Admins: install, disks, failures, plug-over, backup, settings |
