@@ -92,6 +92,9 @@ type DB struct {
 	*sql.DB
 	Path string
 	PG   bool
+	// Replica is true when PostgreSQL is a hot standby (pg_is_in_recovery): the catalog is
+	// read-only until ha_promote_command promotes it at takeover.
+	Replica bool
 
 	qc        *qcache
 	cacheOnce sync.Once
@@ -227,6 +230,7 @@ var Defaults = map[string]string{
 	"ha_mode":                        "manual",
 	"ha_fence_command":               "",
 	"ha_mount_command":               "",
+	"ha_promote_command":             "",
 	"ha_umount_command":              "",
 	"ha_require_fence":               "true",
 	"ha_sync_seconds":                "30",

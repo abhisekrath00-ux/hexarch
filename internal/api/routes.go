@@ -2,6 +2,7 @@ package api
 
 import (
 	"archive/zip"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1193,6 +1194,53 @@ func (s *Server) table() []Route {
 			return
 		}
 		c.done()
+	})
+	add("POST", "/ha/switchover", Admin, "High availability", "One-click failback: release this node and ask the peer to take over. The peer must have rejoined (catalog replica in sync).", func(c *Ctx) {
+		if err := a.Switchover(c.uname()); err != nil {
+			jerr(c.W, 409, err.Error())
+			return
+		}
+		c.done()
+	})
+	add("POST", "/ha/peer-release", Public, "High availability", "Peer-called release before an automatic failback (X-HexArch-Peer: peer_token). Not for direct use.", func(c *Ctx) {
+		if a.Cfg.PeerToken == "" || subtle.ConstantTimeCompare([]byte(c.R.Header.Get("X-HexArch-Peer")), []byte(a.Cfg.PeerToken)) != 1 {
+			jerr(c.W, 403, "bad peer token")
+			return
+		}
+		if err := a.Release("peer"); err != nil {
+			jerr(c.W, 409, err.Error())
+			return
+		}
+		c.done()
+	})
+	add("GET", "/ha/replication", Admin, "High availability", "Catalog replication health: streaming peers (primary) or receiver state and replay lag (standby).", func(c *Ctx) { c.ok(a.ReplicationStatus()) })
+	add("GET", "/ha/peer-status", Public, "High availability", "Node status for the paired peer (X-HexArch-Peer: peer_token). Powers the Add second node wizard. Not for direct use.", func(c *Ctx) {
+		if a.Cfg.PeerToken == "" || subtle.ConstantTimeCompare([]byte(c.R.Header.Get("X-HexArch-Peer")), []byte(a.Cfg.PeerToken)) != 1 {
+			jerr(c.W, 403, "bad peer token")
+			return
+		}
+		c.ok(map[string]any{"version": s.Version, "peer_status": a.PeerStatus()})
+	})
+	add("POST", "/ha/pair-check", Admin, "High availability", "Add second node wizard: verify a peer by IP (reachability, version, role, replication direction). Body {peer:'ip'}.", func(c *Ctx) {
+		var b struct{ Peer string `json:"peer"` }
+		c.in(&b)
+		if strings.TrimSpace(b.Peer) == "" {
+			c.bad(errors.New("peer IP required"))
+			return
+		}
+		c.ok(a.PairCheckPeer(strings.TrimSpace(b.Peer), s.Version))
+	}, "", "{peer}")
+	add("POST", "/ha/peer-takeover", Public, "High availability", "Peer-called takeover after a release (X-HexArch-Peer: peer_token). Not for direct use.", func(c *Ctx) {
+		if a.Cfg.PeerToken == "" || subtle.ConstantTimeCompare([]byte(c.R.Header.Get("X-HexArch-Peer")), []byte(a.Cfg.PeerToken)) != 1 {
+			jerr(c.W, 403, "bad peer token")
+			return
+		}
+		r, err := a.PeerTakeover()
+		if err != nil {
+			jerr(c.W, 409, err.Error())
+			return
+		}
+		c.ok(r)
 	})
 	add("POST", "/ha/rebuild-catalog", Admin, "High availability", "Rebuild the catalog from the manifests on the disks (disaster recovery).", func(c *Ctx) {
 		r, err := a.RebuildCatalog(c.uname())

@@ -419,5 +419,4 @@ func (a *App) Capacity() []CapacityRow {
 	return out
 }
 
-
 var _ = filepath.Join

@@ -192,7 +192,9 @@ func (a *App) Login(name, pw, ip string) (string, *User, error) {
 	a.DB.Exec(`UPDATE users SET failed=0, locked_until=0, last_login=? WHERE id=?`, now(), id)
 	tok := randToken()
 	exp := now() + int64(a.DB.SettingInt("session_timeout_min"))*60
-	a.DB.Exec(`INSERT INTO sessions(token,user_id,expires,ip,created,last_seen) VALUES(?,?,?,?,?,?)`, hashToken(tok), id, exp, ip, now(), now())
+	if _, err := a.DB.Exec(`INSERT INTO sessions(token,user_id,expires,ip,created,last_seen) VALUES(?,?,?,?,?,?)`, hashToken(tok), id, exp, ip, now(), now()); err != nil && a.DB.Replica {
+		a.memSessions.Store(hashToken(tok), [2]int64{id, exp})
+	}
 	a.Audit(name, ip, "auth.login", name, "ok", "")
 	u, _ := a.GetUser(id)
 	return tok, u, nil
@@ -210,6 +212,7 @@ func (a *App) Logout(tok, ip string) {
 		a.Audit(u.Name, ip, "auth.logout", u.Name, "ok", "")
 	}
 	a.DB.Exec(`DELETE FROM sessions WHERE token=?`, hashToken(tok))
+	a.memSessions.Delete(hashToken(tok))
 }
 
 // SessionUser resolves a session token (sliding expiry) or an API token (prefix "hxa_").
@@ -238,18 +241,32 @@ func (a *App) SessionUser(tok string) (*User, error) {
 		return u, nil
 	}
 	var uid, exp int64
+	inMem := false
 	if err := a.DB.QueryRow(`SELECT user_id,expires FROM sessions WHERE token=?`, hashToken(tok)).Scan(&uid, &exp); err != nil {
-		return nil, ErrAuth
+		// Fall back to in-memory sessions: used while the catalog is a read-only
+		// replica, and still valid after this node is promoted (takeover keeps
+		// standby sign-ins alive).
+		if v, ok := a.memSessions.Load(hashToken(tok)); ok {
+			uid, exp = v.([2]int64)[0], v.([2]int64)[1]
+			inMem = true
+		} else {
+			return nil, ErrAuth
+		}
 	}
 	if exp < now() {
 		a.DB.Exec(`DELETE FROM sessions WHERE token=?`, hashToken(tok))
+		a.memSessions.Delete(hashToken(tok))
 		return nil, errors.New("session expired")
 	}
 	u, err := a.GetUser(uid)
 	if err != nil || u.Disabled {
 		return nil, ErrAuth
 	}
-	a.DB.Exec(`UPDATE sessions SET expires=?, last_seen=? WHERE token=?`, now()+int64(a.DB.SettingInt("session_timeout_min"))*60, now(), hashToken(tok))
+	if inMem {
+		a.memSessions.Store(hashToken(tok), [2]int64{uid, now() + int64(a.DB.SettingInt("session_timeout_min"))*60})
+	} else {
+		a.DB.Exec(`UPDATE sessions SET expires=?, last_seen=? WHERE token=?`, now()+int64(a.DB.SettingInt("session_timeout_min"))*60, now(), hashToken(tok))
+	}
 	return u, nil
 }
 

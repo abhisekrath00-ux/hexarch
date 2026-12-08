@@ -275,6 +275,9 @@ func cli(cmd, path string, args []string) {
 			fmt.Println(a.DB.Setting(args[1]))
 			return
 		}
+		if a.DB.Replica {
+			log.Fatalf("the catalog is a read-only replica: set shared settings on the ACTIVE node (they replicate here). Node-local HA hooks (ha_mount_command, ha_umount_command, ha_fence_command, ha_promote_command, ha_vip_*, ha_peer_*) go in node_settings in the config file")
+		}
 		check(a.DB.SetSetting(args[1], args[2]))
 		fmt.Println(args[1], "=", args[2])
 	case "user":
@@ -323,6 +326,10 @@ func cli(cmd, path string, args []string) {
 		a.Start()
 		check(a.Release("cli"))
 		fmt.Println("released: it is now safe to move the JBOD")
+	case "switchover", "failback":
+		a.Start()
+		check(a.Switchover("cli"))
+		fmt.Println("switchover complete: the peer took over (failback done)")
 	case "rebuild-catalog":
 		a.Start()
 		r, err := a.RebuildCatalog("cli")

@@ -49,6 +49,18 @@ type IngestEndpoint struct {
 	PublicIP string `json:"public_ip"`
 }
 
+// haSetting reads a node-local override (config node_settings) first, then the shared
+// settings table. With a replicated catalog the table is identical on both nodes, so every
+// HA hook that differs per node must come from the config there.
+func (a *App) haSetting(k string) string {
+	if a.Cfg.NodeSettings != nil {
+		if v, ok := a.Cfg.NodeSettings[k]; ok {
+			return v
+		}
+	}
+	return a.DB.Setting(k)
+}
+
 // Config is the static node configuration (/etc/hexarch/config.json).
 type Config struct {
 	NodeID             string           `json:"node_id"`
@@ -65,11 +77,15 @@ type Config struct {
 	Ingest             []IngestEndpoint `json:"ingest"`
 	SimulateSMART      bool             `json:"simulate_smart"`
 	PeerToken          string           `json:"peer_token"`
-	PublicHost         string           `json:"public_host"`
-	NoTLS              bool             `json:"no_tls"` // development and tests only
-	Lab                bool             `json:"lab"`
-	Array              ArrayCfg         `json:"array"`
-	BuildGoOS          string           `json:"-"`
+	// NodeSettings overrides shared catalog settings for THIS node only. Needed for the HA
+	// hooks (mount, umount, fence, promote, VIP, peer) when PostgreSQL streaming replication
+	// makes the settings table identical on both nodes.
+	NodeSettings map[string]string `json:"node_settings"`
+	PublicHost   string            `json:"public_host"`
+	NoTLS        bool              `json:"no_tls"` // development and tests only
+	Lab          bool              `json:"lab"`
+	Array        ArrayCfg          `json:"array"`
+	BuildGoOS    string            `json:"-"`
 }
 
 func (c *Config) Defaults() {
@@ -117,6 +133,10 @@ func (c *Config) Save(path string) error {
 
 // App is the running engine.
 type App struct {
+	// memSessions holds login sessions while the catalog is a read-only replica
+	// (DB.Replica): an operator can still sign in on the standby to watch it.
+	memSessions sync.Map
+
 	px  proxyState
 	Cfg *Config
 	DB  *DB
@@ -187,7 +207,13 @@ func New(cfg *Config) (*App, error) {
 	a.Notifier = &defaultNotifier{app: a}
 	a.loadKeyring()
 	a.initHA()
-	a.seedDefaults()
+	if db.Replica {
+		// replicated standby: catalog is read-only until takeover; seeding arrives via the WAL
+		a.ha.Mode = "standby"
+		a.ha.Message = "This node's catalog is a read-only replica of the active server. It becomes writable at takeover (ha_promote_command)."
+	} else {
+		a.seedDefaults()
+	}
 	return a, nil
 }
 

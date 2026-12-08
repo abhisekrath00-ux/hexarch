@@ -236,6 +236,13 @@ func openPG(dsn string) (*DB, error) {
 	}
 	if !strings.Contains(dsn, "default_query_exec_mode") {
 		dsn += sep + "default_query_exec_mode=simple_protocol"
+		sep = "&"
+	}
+	// pgx refuses the simple protocol unless the session encoding is UTF-8; a
+	// cluster initialized under a C/POSIX locale defaults to SQL_ASCII and every
+	// write would fail. Pin the session encoding (server may stay any encoding).
+	if !strings.Contains(dsn, "client_encoding") {
+		dsn += sep + "client_encoding=UTF8"
 	}
 	d, err := sql.Open("pgx", dsn)
 	if err != nil {
@@ -255,6 +262,13 @@ func openPG(dsn string) (*DB, error) {
 		return nil, fmt.Errorf("postgres: %w", lastErr)
 	}
 	db := &DB{DB: d, PG: true, Path: "postgres"}
+	// A hot standby (HA replica) must not run schema work: migrations arrive through the WAL.
+	// The catalog stays read-only until ha_promote_command promotes this node at takeover.
+	var inRecovery bool
+	if err := d.QueryRow(`SELECT pg_is_in_recovery()`).Scan(&inRecovery); err == nil && inRecovery {
+		db.Replica = true
+		return db, nil
+	}
 	// one installer at a time: advisory lock keeps concurrent starts from racing on the schema
 	conn, err := d.Conn(context.Background())
 	if err != nil {

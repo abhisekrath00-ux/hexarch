@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -75,7 +76,7 @@ func vipDel(run CmdRunner, iface, cidr string) (string, error) {
 // VIPReconcile makes the interface match the node role: the ACTIVE node holds the VIP,
 // a standby or frozen-for-switchover node releases it. It is idempotent.
 func (a *App) VIPReconcile(run CmdRunner) VIPStatus {
-	cidr, iface := a.DB.Setting("ha_vip_cidr"), a.DB.Setting("ha_vip_iface")
+	cidr, iface := a.haSetting("ha_vip_cidr"), a.haSetting("ha_vip_iface")
 	st := VIPStatus{CIDR: cidr, Iface: iface}
 	if cidr == "" || iface == "" {
 		st.Message = "VIP not configured"
@@ -118,6 +119,14 @@ func (a *App) VIPReconcile(run CmdRunner) VIPStatus {
 }
 
 // peerAlive asks the other node's health endpoint.
+func atoiDefault(s string, d int) int {
+	n, err := strconv.Atoi(strings.TrimSpace(s))
+	if err != nil || n <= 0 {
+		return d
+	}
+	return n
+}
+
 func peerAlive(url string) bool {
 	c := &http.Client{Timeout: 3 * time.Second}
 	resp, err := c.Get(strings.TrimRight(url, "/") + "/api/v1/health")
@@ -132,22 +141,22 @@ func peerAlive(url string) bool {
 // ha_auto_takeover is on, a fence command is set, and the peer failed N checks in a row.
 // It returns the new failure count.
 func (a *App) autoFailoverStep(fails int, alive func(string) bool) int {
-	url := a.DB.Setting("ha_peer_url")
-	if !a.DB.SettingBool("ha_auto_takeover") || url == "" || !a.IsStandby() {
+	url := a.haSetting("ha_peer_url")
+	if a.haSetting("ha_auto_takeover") != "true" || url == "" || !a.IsStandby() {
 		return 0
 	}
 	if alive(url) {
 		return 0
 	}
 	fails++
-	need := a.DB.SettingInt("ha_peer_failures")
+	need := atoiDefault(a.haSetting("ha_peer_failures"), 3)
 	if need < 2 {
 		need = 2
 	}
 	if fails < need {
 		return fails
 	}
-	if a.DB.Setting("ha_fence_command") == "" {
+	if a.haSetting("ha_fence_command") == "" {
 		a.Alert("ERROR", "ha.auto", a.Cfg.NodeID, "The active node looks dead but automatic takeover is blocked: no fence command is set.", "Set ha_fence_command, or take over by hand on the HA page.", "ha.auto.nofence")
 		return fails
 	}
@@ -178,7 +187,7 @@ func (a *App) vipLoop(ctx context.Context) {
 // KeepalivedConf returns a keepalived configuration for sites that prefer VRRP.
 // HexArch's own VIP manager and keepalived must not both be enabled.
 func (a *App) KeepalivedConf(priority int, state string) string {
-	cidr, iface := a.DB.Setting("ha_vip_cidr"), a.DB.Setting("ha_vip_iface")
+	cidr, iface := a.haSetting("ha_vip_cidr"), a.haSetting("ha_vip_iface")
 	if state != "MASTER" {
 		state = "BACKUP"
 	}
@@ -203,7 +212,7 @@ vrrp_instance HEXARCH {
 
 // VIPInfo reads the VIP state without changing anything.
 func (a *App) VIPInfo() VIPStatus {
-	cidr, iface := a.DB.Setting("ha_vip_cidr"), a.DB.Setting("ha_vip_iface")
+	cidr, iface := a.haSetting("ha_vip_cidr"), a.haSetting("ha_vip_iface")
 	st := VIPStatus{CIDR: cidr, Iface: iface, Configured: cidr != "" && iface != ""}
 	if !st.Configured {
 		st.Message = "VIP not configured"

@@ -254,4 +254,3 @@ func (a *App) Resolve(project, doctype, ext, endpoint string, tags []string) (pr
 	}
 	return
 }
-

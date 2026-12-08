@@ -9,7 +9,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/hexarch ./cmd/hexa
 
 FROM debian:bookworm-slim
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates smartmontools sg3-utils tini postgresql-client libcap2-bin poppler-utils ffmpeg \
+ && apt-get install -y --no-install-recommends ca-certificates smartmontools sg3-utils tini postgresql-client libcap2-bin poppler-utils ffmpeg ntfs-3g \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system --gid 10001 hexarch \
  && useradd --system --uid 10001 --gid hexarch --home /var/lib/hexarch --shell /usr/sbin/nologin hexarch \
@@ -17,7 +17,8 @@ RUN apt-get update \
  && chown -R hexarch:hexarch /var/lib/hexarch /etc/hexarch
 COPY --from=build /out/hexarch /usr/local/bin/hexarch
 COPY container/entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod 0755 /usr/local/bin/entrypoint.sh && setcap cap_net_bind_service=+ep /usr/local/bin/hexarch
+COPY container/ha-disks.sh /usr/local/bin/hexarch-ha-disks
+RUN chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/bin/hexarch-ha-disks && setcap cap_net_bind_service=+ep /usr/local/bin/hexarch
 ENV HEXARCH_CONFIG=/etc/hexarch/config.json
 EXPOSE 8443 2222 2121 123/udp
 VOLUME ["/var/lib/hexarch", "/etc/hexarch"]

@@ -6,6 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"crypto/tls"
+	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -16,6 +19,8 @@ import (
 type haState struct {
 	Mode    string // active | standby | takeover-required
 	Message string
+	// failbackReadySince: when the rejoin-ready check first passed (auto failback)
+	failbackReadySince int64
 }
 
 func (a *App) initHA() {
@@ -90,7 +95,7 @@ func (a *App) HAStatus() HAStatus {
 	a.mu.RUnlock()
 	st.Node, st.Epoch, st.Role = a.Cfg.NodeID, a.Epoch(), a.Cfg.Role
 	st.LastBackup = a.DB.MetaInt("last_catalog_backup")
-	st.FenceCmd = a.DB.Setting("ha_fence_command") != ""
+	st.FenceCmd = a.haSetting("ha_fence_command") != ""
 	for _, c := range a.ScanCandidates() {
 		if c.Meta != nil && (c.Meta.OwnerNode != a.Cfg.NodeID || !c.Known) {
 			st.Foreign = append(st.Foreign, ForeignDisk{c.Meta.DiskID, c.Path, c.Meta.OwnerNode, c.Meta.Epoch, c.Meta.SetID, c.Meta.Role})
@@ -246,12 +251,31 @@ type TakeoverReport struct {
 // restore settings, catch the catalog up from manifests, and start serving.
 func (a *App) Takeover(req TakeoverReq, user string) (*TakeoverReport, error) {
 	rep := &TakeoverReport{OldEpoch: a.Epoch()}
+	// Replicated standby: promote the local PostgreSQL out of recovery before anything writes
+	// to the catalog. Without a promote command a replica cannot take over.
+	if a.DB.Replica {
+		pc := strings.TrimSpace(a.haSetting("ha_promote_command"))
+		if pc == "" {
+			return nil, errors.New("this node's catalog is a read-only replica: set ha_promote_command (for example 'pg_ctlcluster 16 main promote', or 'docker exec hexarch-db pg_ctl promote') so takeover can promote it")
+		}
+		if out, err := hookCommand(pc).CombinedOutput(); err != nil {
+			return nil, fmt.Errorf("ha_promote_command failed: %v: %s", err, strings.TrimSpace(string(out)))
+		}
+		if a.DB.PG {
+			var inRecovery bool
+			if err := a.DB.QueryRow(`SELECT pg_is_in_recovery()`).Scan(&inRecovery); err != nil || inRecovery {
+				return nil, fmt.Errorf("the promote command ran but the catalog is still read-only (in recovery); check ha_promote_command")
+			}
+		}
+		a.DB.Replica = false
+		a.Audit(user, "", "ha.promote", a.Cfg.NodeID, "ok", pc)
+	}
 	// Multi-VM installs: disks are NOT mounted on a standby. ha_mount_command mounts them here,
 	// and only after the peer is fenced or the admin confirmed it is off or has released the disks.
 	preDone := false
-	if mc := a.DB.Setting("ha_mount_command"); strings.TrimSpace(mc) != "" {
+	if mc := a.haSetting("ha_mount_command"); strings.TrimSpace(mc) != "" {
 		fenced := false
-		if cmd := a.DB.Setting("ha_fence_command"); cmd != "" {
+		if cmd := a.haSetting("ha_fence_command"); cmd != "" {
 			out, err := hookCommand(cmd).CombinedOutput()
 			if err != nil {
 				rep.Fence = "fence command FAILED: " + strings.TrimSpace(string(out))
@@ -294,7 +318,7 @@ func (a *App) Takeover(req TakeoverReq, user string) (*TakeoverReport, error) {
 	}
 	if (anyOwned || !released) && !preDone {
 		fenced := false
-		if cmd := a.DB.Setting("ha_fence_command"); cmd != "" {
+		if cmd := a.haSetting("ha_fence_command"); cmd != "" {
 			out, err := hookCommand(cmd).CombinedOutput()
 			if err != nil {
 				rep.Fence = "fence command FAILED: " + strings.TrimSpace(string(out))
@@ -406,7 +430,7 @@ func (a *App) Release(user string) error {
 	a.ha.Mode = "standby"
 	a.ha.Message = "Disks released for switchover. The other server can take over now. You can power this server off."
 	a.mu.Unlock()
-	if uc := a.DB.Setting("ha_umount_command"); strings.TrimSpace(uc) != "" {
+	if uc := a.haSetting("ha_umount_command"); strings.TrimSpace(uc) != "" {
 		if out, err := hookCommand(uc).CombinedOutput(); err != nil {
 			a.Audit(user, "", "ha.release", a.Cfg.NodeID, "umount failed", strings.TrimSpace(string(out)))
 			return fmt.Errorf("disks are released but ha_umount_command failed: %v: %s. Unmount them by hand before the other node takes over", err, strings.TrimSpace(string(out)))
@@ -437,6 +461,7 @@ func (a *App) haLoop(ctx context.Context) {
 			return
 		case <-t.C:
 			if a.IsStandby() {
+				a.maybeAutoFailback()
 				continue
 			}
 			every := int64(a.DB.SettingInt("catalog_backup_hours")) * 3600
@@ -453,4 +478,249 @@ func (a *App) haLoop(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// peerHTTP is the client for node-to-node calls. The peer authenticates with the
+// shared peer_token; node certificates are self-signed, so verification is skipped
+// (the token, not the certificate, is the credential).
+func peerHTTP() *http.Client {
+	return &http.Client{Timeout: 60 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}} //nolint:gosec
+}
+
+// Switchover hands the active role to the peer node (one-click failback after the
+// original server has returned and rejoined as a replica): release the disks and
+// catalog locally, then ask the peer to take over. The peer authenticates with the
+// shared peer_token and only accepts when this node released cleanly.
+func (a *App) Switchover(user string) error {
+	peer := strings.TrimRight(strings.TrimSpace(a.haSetting("ha_peer_url")), "/")
+	if peer == "" {
+		return errors.New("no ha_peer_url configured for this node")
+	}
+	if a.Cfg.PeerToken == "" {
+		return errors.New("no peer_token configured: the peer cannot authenticate the takeover request")
+	}
+	if err := a.Release(user); err != nil {
+		return err
+	}
+	req, err := http.NewRequest("POST", peer+"/api/v1/ha/peer-takeover", strings.NewReader(`{"confirm":"RELEASED"}`))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("content-type", "application/json")
+	req.Header.Set("X-HexArch-Peer", a.Cfg.PeerToken)
+	resp, err := peerHTTP().Do(req)
+	if err != nil {
+		return fmt.Errorf("released locally, but the peer could not be asked to take over: %v. Take over on the peer by hand", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("released locally, but the peer refused takeover (%s): %s. Take over on the peer by hand", resp.Status, strings.TrimSpace(string(body)))
+	}
+	a.Audit(user, "", "ha.switchover", a.Cfg.NodeID, "ok", "peer accepted takeover")
+	return nil
+}
+
+// PeerTakeover handles an authenticated peer request to take over after the peer
+// released. Runs the same takeover path as the dashboard button.
+func (a *App) PeerTakeover() (*TakeoverReport, error) {
+	if a.Cfg.Role == "active" && !a.IsStandby() {
+		return nil, errors.New("this node is already active")
+	}
+	return a.Takeover(TakeoverReq{Confirm: "RELEASED"}, "peer")
+}
+
+// maybeAutoFailback implements the optional automatic failback (off by default;
+// node_settings ha_auto_failback=true on the preferred node). When this standby has
+// been continuously "ready" (ha_rejoin_ready_command exits 0, e.g. checks that the
+// catalog replica has caught up) for ha_auto_failback_delay_sec, it asks the current
+// active to release and takes over. Requires the peer to be reachable; without a
+// release there is no grab.
+func (a *App) maybeAutoFailback() {
+	if a.haSetting("ha_auto_failback") != "true" {
+		return
+	}
+	ready := strings.TrimSpace(a.haSetting("ha_rejoin_ready_command"))
+	peer := strings.TrimRight(strings.TrimSpace(a.haSetting("ha_peer_url")), "/")
+	if ready == "" || peer == "" || a.Cfg.PeerToken == "" {
+		return
+	}
+	delay := int64(atoiDefault(a.haSetting("ha_auto_failback_delay_sec"), 300))
+	if err := hookCommand(ready).Run(); err != nil {
+		a.ha.failbackReadySince = 0
+		return
+	}
+	nowT := now()
+	if a.ha.failbackReadySince == 0 {
+		a.ha.failbackReadySince = nowT
+		return
+	}
+	if nowT-a.ha.failbackReadySince < delay {
+		return
+	}
+	a.ha.failbackReadySince = 0 // one attempt per readiness period
+	req, err := http.NewRequest("POST", peer+"/api/v1/ha/peer-release", strings.NewReader(`{}`))
+	if err != nil {
+		return
+	}
+	req.Header.Set("X-HexArch-Peer", a.Cfg.PeerToken)
+	resp, err := peerHTTP().Do(req)
+	if err != nil {
+		return
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return
+	}
+	if _, err := a.Takeover(TakeoverReq{Confirm: "RELEASED"}, "auto-failback"); err != nil {
+		a.Alert("WARNING", "ha.failback", a.Cfg.NodeID, "Automatic failback: takeover after peer release failed: "+err.Error(), "Take over by hand from the dashboard.", "")
+	}
+}
+
+// ---- replication + peer status (dashboard "Add second node" wizard) ----
+
+type ReplPeer struct {
+	ClientAddr string `json:"client_addr"`
+	State      string `json:"state"`
+	SyncState  string `json:"sync_state"`
+	LagBytes   int64  `json:"lag_bytes"`
+}
+
+type ReplicationStatus struct {
+	PG          bool        `json:"pg"`
+	Replica     bool        `json:"replica"` // this node's catalog is a hot standby
+	Peers       []ReplPeer  `json:"peers,omitempty"`
+	ReceiverUp  bool        `json:"receiver_up,omitempty"`
+	SenderHost  string      `json:"sender_host,omitempty"`
+	ReplayLagS  float64     `json:"replay_lag_seconds,omitempty"`
+}
+
+// ReplicationStatus reports catalog replication health from whichever side this node is.
+func (a *App) ReplicationStatus() *ReplicationStatus {
+	st := &ReplicationStatus{PG: a.DB.PG, Replica: a.DB.Replica}
+	if !a.DB.PG {
+		return st
+	}
+	if a.DB.Replica {
+		var up bool
+		var host string
+		if err := a.DB.QueryRow(`SELECT true, sender_host FROM pg_stat_wal_receiver LIMIT 1`).Scan(&up, &host); err == nil {
+			st.ReceiverUp, st.SenderHost = up, host
+		}
+		var lag float64
+		if err := a.DB.QueryRow(`SELECT COALESCE(EXTRACT(EPOCH FROM now()-pg_last_xact_replay_timestamp()),0)`).Scan(&lag); err == nil {
+			st.ReplayLagS = lag
+		}
+		return st
+	}
+	rows, err := a.DB.Query(`SELECT client_addr::text, state, sync_state, COALESCE(pg_wal_lsn_diff(sent_lsn, replay_lsn),0)::bigint FROM pg_stat_replication`)
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var p ReplPeer
+			if rows.Scan(&p.ClientAddr, &p.State, &p.SyncState, &p.LagBytes) == nil {
+				st.Peers = append(st.Peers, p)
+			}
+		}
+	}
+	return st
+}
+
+// PeerStatus is what a node reports to its paired peer (authenticated by peer_token).
+type PeerStatus struct {
+	NodeID      string             `json:"node_id"`
+	Role        string             `json:"role"`
+	Mode        string             `json:"mode"`
+	Epoch       int64              `json:"epoch"`
+	Replication *ReplicationStatus `json:"replication"`
+}
+
+func (a *App) PeerStatus() *PeerStatus {
+	a.mu.RLock()
+	mode := a.ha.Mode
+	a.mu.RUnlock()
+	return &PeerStatus{NodeID: a.Cfg.NodeID, Role: a.Cfg.Role, Mode: mode, Epoch: a.Epoch(), Replication: a.ReplicationStatus()}
+}
+
+type PairCheck struct {
+	Peer           string `json:"peer"`
+	Reachable      bool   `json:"reachable"`
+	Version        string `json:"peer_version,omitempty"`
+	VersionMatch   bool   `json:"version_match"`
+	PeerNode       string `json:"peer_node,omitempty"`
+	PeerRole       string `json:"peer_role,omitempty"`
+	PeerMode       string `json:"peer_mode,omitempty"`
+	PeerReplica    bool   `json:"peer_replica"`
+	StreamingToUs  bool   `json:"streaming_to_us"`  // peer's receiver points at us
+	StreamingToPeer bool  `json:"streaming_to_peer"` // our primary streams to the peer
+	LagBytes       int64  `json:"lag_bytes,omitempty"`
+	Problems       []string `json:"problems,omitempty"`
+}
+
+// PairCheckPeer verifies a second node for the "Add second node" wizard: reachable,
+// authenticated with the shared peer_token, version match, and replication direction.
+func (a *App) PairCheckPeer(peer, myVersion string) *PairCheck {
+	pc := &PairCheck{Peer: peer}
+	base := peer
+	if !strings.Contains(peer, "://") {
+		base = "https://" + peer + ":8443"
+	}
+	peerHost := strings.TrimPrefix(strings.TrimPrefix(peer, "https://"), "http://")
+	peerHost = strings.Split(peerHost, ":")[0]
+	st := a.ReplicationStatus()
+	req, err := http.NewRequest("GET", base+"/api/v1/ha/peer-status", nil)
+	if err != nil {
+		pc.Problems = append(pc.Problems, err.Error())
+		return pc
+	}
+	req.Header.Set("X-HexArch-Peer", a.Cfg.PeerToken)
+	resp, err := peerHTTP().Do(req)
+	if err != nil {
+		pc.Problems = append(pc.Problems, "not reachable at "+base+": "+err.Error())
+		return pc
+	}
+	defer resp.Body.Close()
+	var raw struct {
+		Version    string     `json:"version"`
+		PeerStatus PeerStatus `json:"peer_status"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil || resp.StatusCode != 200 {
+		pc.Problems = append(pc.Problems, "peer answered "+resp.Status+" (wrong peer token? old HexArch version?)")
+		return pc
+	}
+	ver, ps := raw.Version, raw.PeerStatus
+	pc.Reachable = true
+	pc.Version = ver
+	pc.VersionMatch = ver == myVersion
+	pc.PeerNode, pc.PeerRole, pc.PeerMode = ps.NodeID, ps.Role, ps.Mode
+	pc.PeerReplica = ps.Replication != nil && ps.Replication.Replica
+	if !pc.VersionMatch {
+		pc.Problems = append(pc.Problems, "version mismatch: this node "+myVersion+", peer "+ver)
+	}
+	if ps.Replication != nil && ps.Replication.ReceiverUp {
+		pc.StreamingToUs = true
+	}
+	if st.Replica {
+		// we are the standby: our receiver should be up
+		pc.StreamingToPeer = st.ReceiverUp
+	} else {
+		// the peer's wal receiver connected to us is proof of streaming, even when
+		// pg_stat_replication has not shown the connection yet
+		if pc.StreamingToUs {
+			pc.StreamingToPeer = true
+		}
+		for _, p := range st.Peers {
+			if strings.Split(p.ClientAddr, ":")[0] == peerHost || p.ClientAddr == peerHost {
+				pc.StreamingToPeer = true
+				pc.LagBytes = p.LagBytes
+			}
+		}
+	}
+	if pc.PeerReplica && pc.PeerRole == "active" && a.Cfg.Role == "active" && !a.DB.Replica {
+		pc.Problems = append(pc.Problems, "BOTH nodes look active: do not write until this is resolved (split-brain risk)")
+	}
+	if !pc.StreamingToPeer && !pc.StreamingToUs {
+		pc.Problems = append(pc.Problems, "no catalog replication seen between the nodes yet")
+	}
+	return pc
 }
