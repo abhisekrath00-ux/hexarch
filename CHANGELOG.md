@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.18.0
+Windows test kit and release key tooling.
+- `hexarch verify-install`: checks a running install (health, readiness, PostgreSQL, disks, sets, upload and read-back of 1 and 24 MB, range read, Windows-hostile names, over-long path refused, audit chain, per-disk standalone readability, NTFS) and, with `-disk-dir`, the disk itself (volume NTFS, 64 MB write and read-back, names, 240-character path, case). Writes a report with a final count and a SHA-256 over the report.
+- docs/windows/INSTALL-WINDOWS.md and docs/windows/TEST-CASES.md: step by step install and test cases for a Windows machine (PostgreSQL, VHDX test disks, installer, service, static IP dry run and apply, restart, migration).
+- `hexsign keygen` now encrypts the private key with a passphrase typed by the owner (PBKDF2 + AES-256-GCM), refuses to overwrite a key. hexsign.exe and keys/release.pub are in the Windows zip. docs/RELEASE-KEY.md.
+- install.ps1: `-AllowFolders` for test installs on plain folders.
+
 ## 1.17.0
 Narrow screens.
 - Every page checked at 768 px and 390 px: no horizontal overflow (`tests/ui/widths.js`, 40 of 40). Fixed: dashboard grids and the capacity chart overflowed at 390 px, the audit table at 768 px.
