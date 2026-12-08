@@ -599,7 +599,9 @@ func (s *Server) table() []Route {
 		var b struct {
 			Note string `json:"note"`
 		}
-		c.in(&b)
+		if !c.in(&b) {
+			return
+		}
 		if err := a.AckAlert(c.num(), c.uname(), b.Note); err != nil {
 			c.bad(err)
 			return
@@ -618,7 +620,9 @@ func (s *Server) table() []Route {
 		var b struct {
 			On bool `json:"on"`
 		}
-		c.in(&b)
+		if !c.in(&b) {
+			return
+		}
 		a.SetUrgent(b.On, c.uname())
 		c.done()
 	}, "", "{on}")
@@ -1072,7 +1076,9 @@ func (s *Server) table() []Route {
 			Disk string `json:"disk"`
 			Deep bool   `json:"deep"`
 		}
-		c.in(&b)
+		if !c.in(&b) {
+			return
+		}
 		if b.Disk == "" {
 			c.ok(a.StandaloneCheckAll(b.Deep, c.uname()))
 			return
@@ -1180,7 +1186,9 @@ func (s *Server) table() []Route {
 	})
 	add("POST", "/ha/takeover", Admin, "High availability", "Adopt disks plugged in from another server. Needs {confirm:'SERVER-OFF'} unless a fence command is configured or the disks were released.", func(c *Ctx) {
 		var b core.TakeoverReq
-		c.in(&b)
+		if !c.in(&b) {
+			return
+		}
 		r, err := a.Takeover(b, c.uname())
 		if err != nil {
 			jerr(c.W, 409, err.Error())
@@ -1223,7 +1231,9 @@ func (s *Server) table() []Route {
 	})
 	add("POST", "/ha/pair-check", Admin, "High availability", "Add second node wizard: verify a peer by IP (reachability, version, role, replication direction). Body {peer:'ip'}.", func(c *Ctx) {
 		var b struct{ Peer string `json:"peer"` }
-		c.in(&b)
+		if !c.in(&b) {
+			return
+		}
 		if strings.TrimSpace(b.Peer) == "" {
 			c.bad(errors.New("peer IP required"))
 			return
