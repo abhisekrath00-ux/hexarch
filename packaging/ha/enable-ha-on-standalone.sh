@@ -17,7 +17,11 @@ DB="${DB:-hexarch-db-1}"
 docker exec "$DB" psql -U hexarch -qc "CREATE USER hexarch_repl WITH REPLICATION LOGIN PASSWORD '${HEXARCH_REPL_PASS}'" 2>/dev/null \
   || docker exec "$DB" psql -U hexarch -qc "ALTER ROLE hexarch_repl WITH REPLICATION LOGIN PASSWORD '${HEXARCH_REPL_PASS}'"
 docker exec "$DB" psql -U hexarch -qc "SELECT pg_create_physical_replication_slot('hexarch_s2', true)" 2>/dev/null || true
-docker exec "$DB" psql -U hexarch -qc "ALTER SYSTEM SET wal_log_hints=on; ALTER SYSTEM SET max_wal_senders=10; ALTER SYSTEM SET wal_keep_size='1GB'; ALTER SYSTEM SET hot_standby=on"
+# one -c per statement: psql wraps a multi-statement -c in an implicit
+# transaction (PG15+), and ALTER SYSTEM cannot run inside a transaction block
+for stmt in "wal_log_hints=on" "max_wal_senders=10" "wal_keep_size='1GB'" "hot_standby=on"; do
+  docker exec "$DB" psql -U hexarch -qc "ALTER SYSTEM SET $stmt"
+done
 # allow replication from the peer
 HBA="$(docker exec "$DB" psql -U hexarch -tAc 'SHOW hba_file')"
 docker exec "$DB" sh -c "grep -q hexarch_repl '$HBA' || echo \"host replication hexarch_repl ${PEER_IP}/32 scram-sha-256\" >> '$HBA'"

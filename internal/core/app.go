@@ -286,8 +286,10 @@ func (a *App) seedDefaults() {
 
 // Start launches all background workers. Call after New.
 func (a *App) Start() {
-	a.checkForeign()
+	// Mount first: checkForeign can only see foreign-owned disks when they are
+	// mounted, and a boot-active node must not run with another server's disks.
 	a.maybeMountAtBoot()
+	a.checkForeign()
 	a.recoverOnStart()
 	a.Go(a.healthLoop)
 	a.Go(a.alertLoop)

@@ -157,7 +157,11 @@ func TestAlertEphemeralDedupe(t *testing.T) {
 	if len(n.got) != 2 {
 		t.Fatalf("expected 2 notifications (dedupe window), got %d", len(n.got))
 	}
-	if n.got[0].Kind != "ha.peer.down" || n.got[0].State != "open" {
-		t.Fatalf("bad rec: %+v", n.got[0])
+	kinds := map[string]AlertRec{}
+	for _, r := range n.got {
+		kinds[r.Kind] = r
+	}
+	if r, ok := kinds["ha.peer.down"]; !ok || r.State != "open" || r.Message != "peer dead" {
+		t.Fatalf("missing/altered peer-down rec: %+v", n.got)
 	}
 }

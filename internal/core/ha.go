@@ -57,6 +57,10 @@ func (a *App) checkForeign() {
 		a.ha.Mode = "takeover-required"
 		a.ha.Message = fmt.Sprintf("Found %d disk(s) that belong to another server or are not in this catalog (%s). Nothing is mounted for writing. Take over to continue (Admin > High availability).", len(foreign), strings.Join(foreign[:minInt(len(foreign), 4)], ", "))
 		a.mu.Unlock()
+		// The boot mount ran before this check: undo it, the disks are not ours.
+		if uc := strings.TrimSpace(a.haSetting("ha_umount_command")); uc != "" {
+			hookCommand(uc).CombinedOutput() //nolint:errcheck
+		}
 		a.Alert("WARNING", "ha.takeover_required", a.Cfg.NodeID, a.ha.Message, "Make sure the other server is powered off, then confirm the takeover.", "ha.takeover_required")
 	}
 }
