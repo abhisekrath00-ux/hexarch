@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.19.0
+Multi-VM high availability: install scripts, mount hooks, a Proxmox guide and an HA verifier.
+- New settings `ha_mount_command` and `ha_umount_command`: HexArch mounts the shared disks itself at takeover and unmounts them at release. The standby keeps the disks unmounted (fstab `noauto`), so two nodes can never write to the same NTFS volumes. When a mount hook is set, takeover first fences the peer (or accepts `SERVER-OFF` / `RELEASED`), then mounts; a failing mount aborts the takeover and the node stays standby. A failing unmount makes release return an error.
+- `hexarch verify-ha -a URL -b URL [-vip URL] -user NAME [-switchover]`: checks a two-node install end to end (health, sign-in, exactly one active, standby refuses writes, VIP held by the active node, upload through the VIP) and, with `-switchover`, runs a real planned switchover and switch-back with files verified by hash both ways. Writes `hexarch-ha-report.txt` with SUMMARY and REPORT-SHA256.
+- New CLI `hexarch setting list|get KEY|set KEY VALUE` (offline, rejects unknown keys) so install scripts do not hand-edit the database. `hexarch takeover` reads HEXARCH_CONFIRM without prompting.
+- packaging/multivm/: `install-ha-node.sh` (one command per VM: base install, role, VIP, peer, fence, hooks, admin, service), `ha-disks.sh` (mount/umount helper with a device map), `proxmox-create-vms.sh` (prints or runs the `qm` commands), `ha-check.sh` (cron-friendly "exactly one active + VIP" check).
+- docs/PROXMOX-HA.md: the HA architecture, how takeover works, and the full setup on Proxmox (VMs, SAS HBA passthrough, noauto mounts, VIP, SSH/API fencing, planned and unplanned failover, failback, split-brain rules). docs/TEST-CASES-LINUX-HA.md: Linux and HA test cases with pass criteria.
+
 ## 1.18.0
 Windows test kit and release key tooling.
 - `hexarch verify-install`: checks a running install (health, readiness, PostgreSQL, disks, sets, upload and read-back of 1 and 24 MB, range read, Windows-hostile names, over-long path refused, audit chain, per-disk standalone readability, NTFS) and, with `-disk-dir`, the disk itself (volume NTFS, 64 MB write and read-back, names, 240-character path, case). Writes a report with a final count and a SHA-256 over the report.

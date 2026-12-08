@@ -230,7 +230,7 @@ func (a *App) registerDiskFromMeta(c Candidate) {
 }
 
 type TakeoverReq struct {
-	Confirm string `json:"confirm"` // must be SERVER-OFF unless a fence command succeeds or disks were released
+	Confirm string `json:"confirm"` // SERVER-OFF (or RELEASED when ha_mount_command is set) unless a fence command succeeds or disks were released
 }
 
 type TakeoverReport struct {
@@ -247,6 +247,31 @@ type TakeoverReport struct {
 // restore settings, catch the catalog up from manifests, and start serving.
 func (a *App) Takeover(req TakeoverReq, user string) (*TakeoverReport, error) {
 	rep := &TakeoverReport{OldEpoch: a.Epoch()}
+	// Multi-VM installs: disks are NOT mounted on a standby. ha_mount_command mounts them here,
+	// and only after the peer is fenced or the admin confirmed it is off or has released the disks.
+	preDone := false
+	if mc := a.DB.Setting("ha_mount_command"); strings.TrimSpace(mc) != "" {
+		fenced := false
+		if cmd := a.DB.Setting("ha_fence_command"); cmd != "" {
+			out, err := exec.Command("sh", "-c", cmd).CombinedOutput()
+			if err != nil {
+				rep.Fence = "fence command FAILED: " + strings.TrimSpace(string(out))
+			} else {
+				rep.Fence = "fence command ok"
+				fenced = true
+			}
+		}
+		if !fenced {
+			if req.Confirm != "SERVER-OFF" && req.Confirm != "RELEASED" {
+				return nil, errors.New("fencing required before the disks are mounted here: power the other server off and type SERVER-OFF, or type RELEASED after a planned release on the other node (or configure ha_fence_command). " + rep.Fence)
+			}
+			rep.Fence = "admin confirmed: " + req.Confirm
+		}
+		if out, err := exec.Command("sh", "-c", mc).CombinedOutput(); err != nil {
+			return nil, fmt.Errorf("ha_mount_command failed: %v: %s", err, strings.TrimSpace(string(out)))
+		}
+		preDone = true
+	}
 	cands := a.ScanCandidates()
 	var metas []Candidate
 	var maxEpoch int64
@@ -268,7 +293,7 @@ func (a *App) Takeover(req TakeoverReq, user string) (*TakeoverReport, error) {
 	if len(metas) == 0 {
 		return nil, errors.New("no HexArch disks are visible on this server; connect the JBOD first")
 	}
-	if anyOwned || !released {
+	if (anyOwned || !released) && !preDone {
 		fenced := false
 		if cmd := a.DB.Setting("ha_fence_command"); cmd != "" {
 			out, err := exec.Command("sh", "-c", cmd).CombinedOutput()
@@ -285,7 +310,7 @@ func (a *App) Takeover(req TakeoverReq, user string) (*TakeoverReport, error) {
 			}
 			rep.Fence = "admin confirmed the other server is powered off"
 		}
-	} else {
+	} else if !preDone {
 		rep.Fence = "disks were released cleanly, no fence needed"
 	}
 	newEpoch := maxEpoch
@@ -382,6 +407,12 @@ func (a *App) Release(user string) error {
 	a.ha.Mode = "standby"
 	a.ha.Message = "Disks released for switchover. The other server can take over now. You can power this server off."
 	a.mu.Unlock()
+	if uc := a.DB.Setting("ha_umount_command"); strings.TrimSpace(uc) != "" {
+		if out, err := exec.Command("sh", "-c", uc).CombinedOutput(); err != nil {
+			a.Audit(user, "", "ha.release", a.Cfg.NodeID, "umount failed", strings.TrimSpace(string(out)))
+			return fmt.Errorf("disks are released but ha_umount_command failed: %v: %s. Unmount them by hand before the other node takes over", err, strings.TrimSpace(string(out)))
+		}
+	}
 	a.Audit(user, "", "ha.release", a.Cfg.NodeID, "ok", "")
 	return nil
 }

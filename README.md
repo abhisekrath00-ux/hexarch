@@ -19,7 +19,7 @@ Made with ❤️ by Hexmon Technology.
 ## Install (Linux, including a Proxmox VM)
 
 ```bash
-tar xzf hexarch-1.18.0-linux-amd64.tar.gz && cd hexarch-1.18.0-linux-amd64
+tar xzf hexarch-1.19.0-linux-amd64.tar.gz && cd hexarch-1.19.0-linux-amd64
 sudo ./install.sh
 ```
 
@@ -34,6 +34,7 @@ Try it without any hardware: `./hexarch lab` then open http://127.0.0.1:8080 (lo
 | File | For |
 |---|---|
 | [docs/CONTAINERS.md](docs/CONTAINERS.md) | Docker Compose, passing disks in, offline bundle |
+| [docs/PROXMOX-HA.md](docs/PROXMOX-HA.md) | Two-VM high availability on Proxmox: passthrough, VIP, fencing, failover |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Admins: install, disks, failures, plug-over, backup, settings |
 | [docs/API.md](docs/API.md) | Developers: REST API (live at `/api/docs`) |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Developers: design, disk layout, data flow, HA |

@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -27,7 +28,7 @@ import (
 	"github.com/hexmon/hexarch/web"
 )
 
-var version = "1.18.0"
+var version = "1.19.0"
 
 // stopCh lets the Windows service wrapper ask serve to shut down.
 var stopCh = make(chan struct{})
@@ -65,6 +66,10 @@ func main() {
 	}
 	if cmd == "selftest" {
 		selftest(os.Args[2:])
+		return
+	}
+	if cmd == "verify-ha" {
+		runVerifyHA(os.Args[2:])
 		return
 	}
 	if cmd == "verify-install" {
@@ -146,8 +151,10 @@ func usage() {
   hexarch lab                 demo with simulated disks (no hardware)
   hexarch bench -dir A,B,C    measure disk and archive throughput against a target (default 200 Mbps)
   hexarch migrate-db -from catalog.db -to postgres://...   move a SQLite catalog to PostgreSQL
+  hexarch verify-ha -a URL -b URL [-vip URL] [-switchover]   check a two-node install and test the switchover
   hexarch verify-install -user NAME -disk-dir D:\\ARCH1   run the install checks and write a report
   hexarch import -src DIR     bulk import an existing archive (resumable; keeps capture dates)
+  hexarch setting list|get K|set K V   read or change a setting from the command line
   hexarch status              node, disks, sets, alerts
   hexarch user add NAME ROLE  create a user (role admin|standard|auditor); password is prompted
   hexarch user reset NAME     reset a password
@@ -244,6 +251,32 @@ func cli(cmd, path string, args []string) {
 			fmt.Printf("  set  %-14s %-6s %-9s %s\n", s.SetID, s.Profile, s.State, s.Level)
 		}
 		fmt.Printf("  open alerts: %d\n", len(a.ListAlerts("open", 1000)))
+	case "setting":
+		// hexarch setting get KEY | setting set KEY VALUE | setting list   (offline, for install scripts)
+		if len(args) >= 1 && args[0] == "list" {
+			all := a.DB.AllSettings()
+			keys := make([]string, 0, len(all))
+			for k := range all {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				fmt.Printf("%s=%s\n", k, all[k])
+			}
+			return
+		}
+		if len(args) < 2 || (args[0] == "set" && len(args) < 3) || (args[0] != "get" && args[0] != "set") {
+			log.Fatal("usage: hexarch setting list | get KEY | set KEY VALUE")
+		}
+		if _, ok := core.Defaults[args[1]]; !ok {
+			log.Fatalf("unknown setting: %s", args[1])
+		}
+		if args[0] == "get" {
+			fmt.Println(a.DB.Setting(args[1]))
+			return
+		}
+		check(a.DB.SetSetting(args[1], args[2]))
+		fmt.Println(args[1], "=", args[2])
 	case "user":
 		if len(args) < 2 {
 			log.Fatal("usage: hexarch user add NAME ROLE | user reset NAME")
@@ -279,7 +312,11 @@ func cli(cmd, path string, args []string) {
 		fmt.Println("snapshot", n)
 	case "takeover":
 		a.Start()
-		r, err := a.Takeover(core.TakeoverReq{Confirm: envOr("HEXARCH_CONFIRM", prompt("Is the other server powered OFF? type SERVER-OFF: "))}, "cli")
+		conf := os.Getenv("HEXARCH_CONFIRM")
+		if conf == "" {
+			conf = prompt("Is the other server powered OFF? type SERVER-OFF (or RELEASED after a planned release): ")
+		}
+		r, err := a.Takeover(core.TakeoverReq{Confirm: conf}, "cli")
 		check(err)
 		pj(r)
 	case "release":

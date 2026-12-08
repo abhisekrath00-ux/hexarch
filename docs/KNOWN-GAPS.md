@@ -1,6 +1,6 @@
 # Known gaps and unverified areas
 
-This list is the honest state at v1.2.0. "Untested" means the code exists and its logic is covered where possible, but it has not run against the real thing.
+This list is the honest state at v1.19.0. "Untested" means the code exists and its logic is covered where possible, but it has not run against the real thing.
 
 ## Never run on real hardware or real services
 - Seagate Exos X 5U84 specifics: SES LEDs, slot mapping, Exos CLI, SMART through SAS. Simulated only.
@@ -14,8 +14,8 @@ This list is the honest state at v1.2.0. "Untested" means the code exists and it
 - The 200 Mbps sustained ingest target on real disks. `hexarch bench -dir A,B,C` exists; it has not been run on the real array yet.
 
 ## Design limits
-- No automatic standby takeover. The move is manual by design. There is no catalog streaming to the standby: the standby rebuilds from manifests or restores a snapshot.
-- Redfish or IPMI fencing is a command hook you supply.
+- Automatic standby takeover exists (ha_auto_takeover) but is off by default and only runs with a working fence command; without one the failover is manual by design. There is no catalog streaming to the standby: at takeover it restores the on-disk snapshot and replays manifests. Tested with two real server processes on one machine; not yet on two real VMs.
+- Fencing (Redfish, IPMI, or Proxmox `qm stop`) is a command hook you supply; no fence device has been tested.
 - BitLocker: key escrow only.
 - Image thumbnails cover JPEG, PNG and GIF. RAW, HEIC, TIFF, DICOM, CAD, 3D and GIS files are stored and classified but have no in-browser preview. Video and audio previews need ffmpeg and a browser that plays H.264/AAC. Text is searchable for plain text, code, CSV, Office, OpenDocument and PDF only (PDF needs pdftotext).
 - Encrypted files get no preview and no text index (by design).
