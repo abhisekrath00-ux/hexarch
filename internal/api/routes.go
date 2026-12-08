@@ -1230,7 +1230,9 @@ func (s *Server) table() []Route {
 		c.ok(map[string]any{"version": s.Version, "peer_status": a.PeerStatus()})
 	})
 	add("POST", "/ha/pair-check", Admin, "High availability", "Add second node wizard: verify a peer by IP (reachability, version, role, replication direction). Body {peer:'ip'}.", func(c *Ctx) {
-		var b struct{ Peer string `json:"peer"` }
+		var b struct {
+			Peer string `json:"peer"`
+		}
 		if !c.in(&b) {
 			return
 		}

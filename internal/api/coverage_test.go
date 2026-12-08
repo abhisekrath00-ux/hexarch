@@ -98,8 +98,8 @@ func TestAPIFullCoverage(t *testing.T) {
 	}
 
 	skipSuccess := map[string]string{ // covered live by tests/ha suites; mutating them here breaks later steps
-		"/api/v1/auth/logout":     "would kill the test session",
-		"/api/v1/me/password":     "would kill the test session",
+		"/api/v1/auth/logout":      "would kill the test session",
+		"/api/v1/me/password":      "would kill the test session",
 		"/api/v1/ha/release":       "ha suite",
 		"/api/v1/ha/switchover":    "ha suite",
 		"/api/v1/ha/takeover":      "ha suite",
@@ -264,7 +264,7 @@ func TestAPIFullCoverage(t *testing.T) {
 			t.Errorf("concurrent: %s x%d", k, v)
 		}
 	}
-	big := bytes.Repeat([]byte("0123456789abcdef"), 1024*1024)            // 16 MiB
+	big := bytes.Repeat([]byte("0123456789abcdef"), 1024*1024) // 16 MiB
 	code, b = c.do("POST", "/api/v1/files?project=Cov&name=big.bin", big, nil)
 	if code != 201 {
 		t.Fatalf("large upload %d %s", code, b[:min(200, len(b))])

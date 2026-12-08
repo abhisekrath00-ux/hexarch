@@ -3,11 +3,11 @@ package core
 import (
 	"compress/gzip"
 	"context"
+	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"crypto/tls"
-	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -587,12 +587,12 @@ type ReplPeer struct {
 }
 
 type ReplicationStatus struct {
-	PG          bool        `json:"pg"`
-	Replica     bool        `json:"replica"` // this node's catalog is a hot standby
-	Peers       []ReplPeer  `json:"peers,omitempty"`
-	ReceiverUp  bool        `json:"receiver_up,omitempty"`
-	SenderHost  string      `json:"sender_host,omitempty"`
-	ReplayLagS  float64     `json:"replay_lag_seconds,omitempty"`
+	PG         bool       `json:"pg"`
+	Replica    bool       `json:"replica"` // this node's catalog is a hot standby
+	Peers      []ReplPeer `json:"peers,omitempty"`
+	ReceiverUp bool       `json:"receiver_up,omitempty"`
+	SenderHost string     `json:"sender_host,omitempty"`
+	ReplayLagS float64    `json:"replay_lag_seconds,omitempty"`
 }
 
 // ReplicationStatus reports catalog replication health from whichever side this node is.
@@ -643,18 +643,18 @@ func (a *App) PeerStatus() *PeerStatus {
 }
 
 type PairCheck struct {
-	Peer           string `json:"peer"`
-	Reachable      bool   `json:"reachable"`
-	Version        string `json:"peer_version,omitempty"`
-	VersionMatch   bool   `json:"version_match"`
-	PeerNode       string `json:"peer_node,omitempty"`
-	PeerRole       string `json:"peer_role,omitempty"`
-	PeerMode       string `json:"peer_mode,omitempty"`
-	PeerReplica    bool   `json:"peer_replica"`
-	StreamingToUs  bool   `json:"streaming_to_us"`  // peer's receiver points at us
-	StreamingToPeer bool  `json:"streaming_to_peer"` // our primary streams to the peer
-	LagBytes       int64  `json:"lag_bytes,omitempty"`
-	Problems       []string `json:"problems,omitempty"`
+	Peer            string   `json:"peer"`
+	Reachable       bool     `json:"reachable"`
+	Version         string   `json:"peer_version,omitempty"`
+	VersionMatch    bool     `json:"version_match"`
+	PeerNode        string   `json:"peer_node,omitempty"`
+	PeerRole        string   `json:"peer_role,omitempty"`
+	PeerMode        string   `json:"peer_mode,omitempty"`
+	PeerReplica     bool     `json:"peer_replica"`
+	StreamingToUs   bool     `json:"streaming_to_us"`   // peer's receiver points at us
+	StreamingToPeer bool     `json:"streaming_to_peer"` // our primary streams to the peer
+	LagBytes        int64    `json:"lag_bytes,omitempty"`
+	Problems        []string `json:"problems,omitempty"`
 }
 
 // PairCheckPeer verifies a second node for the "Add second node" wizard: reachable,
