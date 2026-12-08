@@ -2,8 +2,11 @@ package core
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 type fakeIP struct {
@@ -62,9 +65,31 @@ func TestAutoFailoverRules(t *testing.T) {
 	a.ha.Mode = "standby"
 	a.mu.Unlock()
 	dead := func(string) bool { return false }
-	// off by default: never counts
+	// no peer url configured: never counts
 	if n := a.autoFailoverStep(0, dead); n != 0 {
-		t.Fatal("auto failover must be off by default")
+		t.Fatal("no peer configured: must not count")
+	}
+	// auto takeover off by default: counts and alerts, but never takes over
+	a.DB.SetSetting("ha_peer_url", "https://peer:8443")
+	n0 := 0
+	for i := 0; i < 4; i++ {
+		n0 = a.autoFailoverStep(n0, dead)
+	}
+	if n0 != 4 || !a.IsStandby() {
+		t.Fatalf("auto off: must count failures and stay standby, n=%d", n0)
+	}
+	var downAlerts int
+	a.DB.QueryRow(`SELECT count(*) FROM alerts WHERE kind='ha.peer.down'`).Scan(&downAlerts)
+	if downAlerts == 0 {
+		t.Fatal("auto off: dead peer must raise ha.peer.down")
+	}
+	// peer back: counter resets and the alert clears
+	if n0 = a.autoFailoverStep(n0, func(string) bool { return true }); n0 != 0 {
+		t.Fatal("alive peer should reset")
+	}
+	a.DB.QueryRow(`SELECT count(*) FROM alerts WHERE kind='ha.peer.down' AND state IN ('open','ack')`).Scan(&downAlerts)
+	if downAlerts != 0 {
+		t.Fatal("recovered peer should clear ha.peer.down")
 	}
 	a.DB.SetSetting("ha_auto_takeover", "true")
 	a.DB.SetSetting("ha_peer_url", "http://peer:8080")
@@ -98,4 +123,41 @@ func TestKeepalivedConf(t *testing.T) {
 		}
 	}
 	_ = fmt.Sprint
+}
+
+func TestPeerAliveSelfSigned(t *testing.T) {
+	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/health" {
+			w.WriteHeader(200)
+			return
+		}
+		w.WriteHeader(404)
+	}))
+	defer s.Close()
+	if !peerAlive(s.URL) {
+		t.Fatal("healthy self-signed peer must count as alive (regression: TLS verify made every peer look dead)")
+	}
+	if peerAlive("https://127.0.0.1:1") {
+		t.Fatal("closed port must count as dead")
+	}
+}
+
+func TestAlertEphemeralDedupe(t *testing.T) {
+	a := newTestApp(t, 0)
+	n := a.Notifier.(*noopNotifier)
+	a.alertMu.Lock()
+	a.alertEphemeral("WARNING", "ha.peer.down", "n", "peer dead", "take over", "ha.peer.down")
+	a.alertEphemeral("WARNING", "ha.peer.down", "n", "peer dead", "take over", "ha.peer.down")
+	a.alertEphemeral("WARNING", "other", "n", "x", "", "other")
+	a.alertMu.Unlock()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && len(n.got) < 2 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(n.got) != 2 {
+		t.Fatalf("expected 2 notifications (dedupe window), got %d", len(n.got))
+	}
+	if n.got[0].Kind != "ha.peer.down" || n.got[0].State != "open" {
+		t.Fatalf("bad rec: %+v", n.got[0])
+	}
 }

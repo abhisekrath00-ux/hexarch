@@ -14,17 +14,17 @@ if [ -z "${HEXARCH_REPL_PASS:-}" ]; then
 fi
 DB="$(docker ps --format '{{.Names}}' | grep -m1 'hexarch.*db\|db.*hexarch' || true)"
 DB="${DB:-hexarch-db-1}"
-docker exec "$DB" psql -U postgres -qc "CREATE USER hexarch_repl WITH REPLICATION LOGIN PASSWORD '${HEXARCH_REPL_PASS}'" 2>/dev/null \
-  || docker exec "$DB" psql -U postgres -qc "ALTER ROLE hexarch_repl WITH REPLICATION LOGIN PASSWORD '${HEXARCH_REPL_PASS}'"
-docker exec "$DB" psql -U postgres -qc "SELECT pg_create_physical_replication_slot('hexarch_s2', true)" 2>/dev/null || true
-docker exec "$DB" psql -U postgres -qc "ALTER SYSTEM SET wal_log_hints=on; ALTER SYSTEM SET max_wal_senders=10; ALTER SYSTEM SET wal_keep_size='1GB'; ALTER SYSTEM SET hot_standby=on"
+docker exec "$DB" psql -U hexarch -qc "CREATE USER hexarch_repl WITH REPLICATION LOGIN PASSWORD '${HEXARCH_REPL_PASS}'" 2>/dev/null \
+  || docker exec "$DB" psql -U hexarch -qc "ALTER ROLE hexarch_repl WITH REPLICATION LOGIN PASSWORD '${HEXARCH_REPL_PASS}'"
+docker exec "$DB" psql -U hexarch -qc "SELECT pg_create_physical_replication_slot('hexarch_s2', true)" 2>/dev/null || true
+docker exec "$DB" psql -U hexarch -qc "ALTER SYSTEM SET wal_log_hints=on; ALTER SYSTEM SET max_wal_senders=10; ALTER SYSTEM SET wal_keep_size='1GB'; ALTER SYSTEM SET hot_standby=on"
 # allow replication from the peer
-HBA="$(docker exec "$DB" psql -U postgres -tAc 'SHOW hba_file')"
+HBA="$(docker exec "$DB" psql -U hexarch -tAc 'SHOW hba_file')"
 docker exec "$DB" sh -c "grep -q hexarch_repl '$HBA' || echo \"host replication hexarch_repl ${PEER_IP}/32 scram-sha-256\" >> '$HBA'"
-docker exec "$DB" psql -U postgres -qc "SELECT pg_reload_conf()"
+docker exec "$DB" psql -U hexarch -qc "SELECT pg_reload_conf()"
 # wal_log_hints needs a restart to take effect
 docker restart "$DB" >/dev/null
-for i in $(seq 1 30); do docker exec "$DB" pg_isready -U postgres >/dev/null 2>&1 && break; sleep 2; done
+for i in $(seq 1 30); do docker exec "$DB" pg_isready -U hexarch >/dev/null 2>&1 && break; sleep 2; done
 echo "HA enabled on this node. Next: run install-server2.sh on ${PEER_IP},"
 echo "then open the dashboard -> High availability -> Add a second server."
 echo "Note: a standalone node runs fully on its own; this only ADDS the standby path."

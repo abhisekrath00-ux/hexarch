@@ -191,14 +191,14 @@ docker run --rm -e PGPASSWORD="$HEXARCH_REPL_PASS" -v hexarch_pgdata:/var/lib/po
   rm -rf /var/lib/postgresql/data/* /var/lib/postgresql/data/.[!.]* 2>/dev/null || true
   pg_basebackup -h '"$PRIMARY_IP"' -p 5432 -U hexarch_repl -D /var/lib/postgresql/data -R -X stream -c fast -S hexarch_s2
   # base backup copies server 1 settings; this node keeps its own hba file and name
-  sed -i "/^primary_conninfo/ s/ application_name=[^ ]*//" /var/lib/postgresql/data/postgresql.auto.conf || true
+  sed -i "/^primary_conninfo/ { s/ application_name=[^ ]*//g; s/\\x27\$/ application_name=hexarch_s2\\x27/ }" /var/lib/postgresql/data/postgresql.auto.conf || true
 '
 docker run --rm -v hexarch_pgdata:/var/lib/postgresql/data postgres:16-alpine sh -c 'chmod 0700 /var/lib/postgresql/data && chown -R 70:70 /var/lib/postgresql/data'
 
 say "Start (standby)"
 docker compose -f "$D/docker-compose.yml" up -d
 for i in $(seq 1 60); do
-  R="$(docker exec hexarch-db-1 psql -U postgres -tAc 'SELECT pg_is_in_recovery()' 2>/dev/null || true)"
+  R="$(docker exec hexarch-db-1 psql -U hexarch -tAc 'SELECT pg_is_in_recovery()' 2>/dev/null || true)"
   [ "$R" = "t" ] && break; sleep 2
 done
 [ "$R" = "t" ] || { echo "database did not come up as a replica: docker logs hexarch-db-1"; exit 1; }

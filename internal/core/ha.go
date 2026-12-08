@@ -391,6 +391,7 @@ func (a *App) Takeover(req TakeoverReq, user string) (*TakeoverReport, error) {
 	a.mu.Lock()
 	a.ha.Mode, a.ha.Message = "active", ""
 	a.mu.Unlock()
+	a.writeHAMode("active")
 	a.Unfreeze()
 	a.metaCache.Range(func(k, _ any) bool { a.metaCache.Delete(k); return true })
 	a.ClearAlert("ha.takeover_required")
@@ -400,6 +401,117 @@ func (a *App) Takeover(req TakeoverReq, user string) (*TakeoverReport, error) {
 	a.Audit(user, "", "ha.takeover", a.Cfg.NodeID, "ok", fmt.Sprintf("epoch %d->%d, disks=%d, fence=%s, snapshot=%s", rep.OldEpoch, newEpoch, rep.Disks, rep.Fence, rep.Snapshot))
 	a.Alert("WARNING", "ha.takeover", a.Cfg.NodeID, fmt.Sprintf("Node %s took over the archive disks (epoch %d). %s", a.Cfg.NodeID, newEpoch, rep.Fence), "Check the Alerts and Disks pages. Do not start the old server while this one is active.", "")
 	return rep, nil
+}
+
+// haModeFile records this node's taken-over/released role in the data dir. Config
+// "role" is only the install-time default; after a takeover or release the node
+// must not silently revert to it on restart.
+type haModeFile struct {
+	Mode  string `json:"mode"`  // "active" | "standby"
+	Epoch int64  `json:"epoch"` // catalog epoch when the mode was set
+}
+
+func (a *App) haModePath() string { return filepath.Join(a.Cfg.DataDir, "ha-mode.json") }
+
+func (a *App) writeHAMode(mode string) {
+	if a.Cfg.DataDir == "" {
+		return
+	}
+	b, _ := json.Marshal(haModeFile{Mode: mode, Epoch: a.Epoch()})
+	os.WriteFile(a.haModePath(), b, 0o600) //nolint:errcheck
+}
+
+// ReprobeReplica refreshes the read-only-replica flag when the local catalog may
+// have changed role after startup (pg_rewind rejoin under a running app). It only
+// ever upgrades to replica; leaving replica mode happens through takeover, which
+// probes promotion completion itself.
+func (a *App) ReprobeReplica() bool {
+	if !a.DB.PG {
+		return a.DB.Replica
+	}
+	var inRec bool
+	if err := a.DB.QueryRow(`SELECT pg_is_in_recovery()`).Scan(&inRec); err == nil && inRec {
+		a.DB.Replica = true
+	}
+	return a.DB.Replica
+}
+
+// peerMode asks the paired peer for its current HA mode (3s timeout).
+func (a *App) peerMode() (string, error) {
+	base := strings.TrimRight(strings.TrimSpace(a.haSetting("ha_peer_url")), "/")
+	if base == "" || a.Cfg.PeerToken == "" {
+		return "", errors.New("no peer configured")
+	}
+	req, err := http.NewRequest("GET", base+"/api/v1/ha/peer-status", nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("X-HexArch-Peer", a.Cfg.PeerToken)
+	client := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}} //nolint:gosec
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	var raw struct {
+		PeerStatus PeerStatus `json:"peer_status"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+		return "", err
+	}
+	return raw.PeerStatus.Mode, nil
+}
+
+// resumeTakenOverRole runs at boot on a config-standby node whose state file says
+// it had taken over. It resumes active only when all guards pass: the recorded
+// epoch still equals the catalog epoch (no later takeover anywhere), the local
+// catalog is not a replica, and the peer answers "not active". Any doubt leaves
+// the node standby with an alert; the admin re-takes over with one click.
+func (a *App) resumeTakenOverRole() {
+	if a.Cfg.Role != "standby" || a.DB.Replica {
+		return
+	}
+	b, err := os.ReadFile(a.haModePath())
+	if err != nil {
+		return
+	}
+	var m haModeFile
+	if json.Unmarshal(b, &m) != nil || m.Mode != "active" || m.Epoch != a.Epoch() {
+		return
+	}
+	mode, err := a.peerMode()
+	if err == nil && mode == "active" {
+		a.ha.Mode = "standby"
+		a.ha.Message = "Restarted after taking over, but the peer is active now. Staying standby."
+		return
+	}
+	if err != nil {
+		a.Alert("WARNING", "ha.resume_blocked", a.Cfg.NodeID, "This server took over the archive before its restart, but the peer is unreachable. Staying standby.", "If the peer is really down, take over again from the High availability page.", "ha.resume_blocked")
+		return
+	}
+	a.ha.Mode = "active"
+	a.ha.Message = fmt.Sprintf("Resumed the taken-over active role after a restart (epoch %d).", m.Epoch)
+	a.Audit("system", "", "ha.resume", a.Cfg.NodeID, "ok", fmt.Sprintf("epoch %d", m.Epoch))
+}
+
+// maybeMountAtBoot: a node that boots active must actually hold the disks. Host
+// reboots drop the hook-made mounts, and a container restart drops them unless
+// they propagated to the host. The mount hook contract is idempotence (already
+// mounted is a success), so an unnecessary run is harmless. Runs after
+// checkForeign so a node in takeover-required state never mounts.
+func (a *App) maybeMountAtBoot() {
+	if a.IsStandby() {
+		return
+	}
+	mc := strings.TrimSpace(a.haSetting("ha_mount_command"))
+	if mc == "" || len(a.ListDisks(false)) == 0 {
+		return
+	}
+	if out, err := hookCommand(mc).CombinedOutput(); err != nil {
+		a.Alert("WARNING", "ha.boot_mount", a.Cfg.NodeID, "ha_mount_command at boot failed: "+strings.TrimSpace(string(out)), "Mount the disks by hand (or re-run the mount command), then check the Disks page.", "ha.boot_mount")
+		return
+	}
+	a.Audit("system", "", "ha.boot_mount", a.Cfg.NodeID, "ok", "")
 }
 
 // Release performs a planned switchover step: drain writes, snapshot, mark disks unowned.
@@ -430,6 +542,7 @@ func (a *App) Release(user string) error {
 	a.ha.Mode = "standby"
 	a.ha.Message = "Disks released for switchover. The other server can take over now. You can power this server off."
 	a.mu.Unlock()
+	a.writeHAMode("standby")
 	if uc := a.haSetting("ha_umount_command"); strings.TrimSpace(uc) != "" {
 		if out, err := hookCommand(uc).CombinedOutput(); err != nil {
 			a.Audit(user, "", "ha.release", a.Cfg.NodeID, "umount failed", strings.TrimSpace(string(out)))

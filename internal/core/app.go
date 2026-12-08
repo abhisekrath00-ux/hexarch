@@ -136,6 +136,10 @@ type App struct {
 	// memSessions holds login sessions while the catalog is a read-only replica
 	// (DB.Replica): an operator can still sign in on the standby to watch it.
 	memSessions sync.Map
+	// memAlertNotify records the last notification time per alert dedupe key while
+	// the catalog is a read-only replica, where alerts cannot persist (they log
+	// and notify only). Guarded by alertMu.
+	memAlertNotify map[string]int64
 
 	px  proxyState
 	Cfg *Config
@@ -202,7 +206,7 @@ func New(cfg *Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{Cfg: cfg, DB: db, jobStops: map[int64]context.CancelFunc{}, Log: log.New(os.Stderr, "[hexarch] ", log.LstdFlags), StartedAt: time.Now()}
+	a := &App{Cfg: cfg, DB: db, jobStops: map[int64]context.CancelFunc{}, memAlertNotify: map[string]int64{}, Log: log.New(os.Stderr, "[hexarch] ", log.LstdFlags), StartedAt: time.Now()}
 	a.ctx, a.cancel = context.WithCancel(context.Background())
 	a.Notifier = &defaultNotifier{app: a}
 	a.loadKeyring()
@@ -213,6 +217,7 @@ func New(cfg *Config) (*App, error) {
 		a.ha.Message = "This node's catalog is a read-only replica of the active server. It becomes writable at takeover (ha_promote_command)."
 	} else {
 		a.seedDefaults()
+		a.resumeTakenOverRole()
 	}
 	return a, nil
 }
@@ -282,6 +287,7 @@ func (a *App) seedDefaults() {
 // Start launches all background workers. Call after New.
 func (a *App) Start() {
 	a.checkForeign()
+	a.maybeMountAtBoot()
 	a.recoverOnStart()
 	a.Go(a.healthLoop)
 	a.Go(a.alertLoop)

@@ -62,6 +62,9 @@ func (a *App) Alert(level, kind, subject, message, whatToDo, dedupe string) int6
 	res, err := a.DB.Exec(`INSERT INTO alerts(ts,level,kind,subject,message,what_to_do,state,dedupe,last_notified,notify_count) VALUES(?,?,?,?,?,?, 'open',?,?,1)`,
 		now(), level, kind, subject, message, whatToDo, dedupe, now())
 	if err != nil {
+		if a.DB.Replica || a.ReprobeReplica() {
+			a.alertEphemeral(level, kind, subject, message, whatToDo, dedupe)
+		}
 		return 0
 	}
 	id, _ := res.LastInsertId()
@@ -75,6 +78,27 @@ func (a *App) Alert(level, kind, subject, message, whatToDo, dedupe string) int6
 		a.Go(func(ctx context.Context) { n.Notify(rec, false) })
 	}
 	return id
+}
+
+// alertEphemeral handles an alert that cannot persist because the catalog is a
+// read-only replica. A standby is exactly the node that must raise ha.peer.down
+// when the active server dies, so the alert still logs and notifies, deduped in
+// memory on the repeat window. Caller holds alertMu.
+func (a *App) alertEphemeral(level, kind, subject, message, whatToDo, dedupe string) {
+	repeat := int64(a.DB.SettingInt("alert_repeat_minutes")) * 60
+	if repeat <= 0 {
+		repeat = 900
+	}
+	if dedupe != "" {
+		if now()-a.memAlertNotify[dedupe] < repeat {
+			return
+		}
+		a.memAlertNotify[dedupe] = now()
+	}
+	a.Log.Printf("ALERT %s %s: %s", level, kind, message)
+	rec := AlertRec{TS: now(), Level: level, Kind: kind, Subject: subject, Message: message, WhatToDo: whatToDo, State: "open", Dedupe: dedupe, NotifyCount: 1}
+	n := a.Notifier
+	a.Go(func(ctx context.Context) { n.Notify(rec, false) })
 }
 
 // ClearAlert auto-clears alerts with the dedupe key (condition no longer true).

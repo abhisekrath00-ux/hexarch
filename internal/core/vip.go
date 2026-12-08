@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"net"
 	"net/http"
@@ -128,7 +129,9 @@ func atoiDefault(s string, d int) int {
 }
 
 func peerAlive(url string) bool {
-	c := &http.Client{Timeout: 3 * time.Second}
+	// Node certificates are self-signed; the shared peer_token, not the
+	// certificate, is the credential (same model as peerHTTP).
+	c := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}} //nolint:gosec
 	resp, err := c.Get(strings.TrimRight(url, "/") + "/api/v1/health")
 	if err != nil {
 		return false
@@ -139,13 +142,18 @@ func peerAlive(url string) bool {
 
 // autoFailoverStep is one check on a standby node. It takes over only when ALL hold:
 // ha_auto_takeover is on, a fence command is set, and the peer failed N checks in a row.
+// With auto takeover off, a peer that failed N checks raises a ha.peer.down warning
+// instead, so an unplanned death of the active server is never silent.
 // It returns the new failure count.
 func (a *App) autoFailoverStep(fails int, alive func(string) bool) int {
 	url := a.haSetting("ha_peer_url")
-	if a.haSetting("ha_auto_takeover") != "true" || url == "" || !a.IsStandby() {
+	if url == "" || !a.IsStandby() {
 		return 0
 	}
 	if alive(url) {
+		if fails > 0 {
+			a.ClearAlert("ha.peer.down")
+		}
 		return 0
 	}
 	fails++
@@ -154,6 +162,10 @@ func (a *App) autoFailoverStep(fails int, alive func(string) bool) int {
 		need = 2
 	}
 	if fails < need {
+		return fails
+	}
+	if a.haSetting("ha_auto_takeover") != "true" {
+		a.Alert("WARNING", "ha.peer.down", a.Cfg.NodeID, fmt.Sprintf("The other server has not answered %d health checks in a row. Automatic takeover is off (ha_auto_takeover).", fails), "If the other server is really down, take over from the High availability page. If it is still running, fix the network between the servers instead: two active servers can corrupt the archive.", "ha.peer.down")
 		return fails
 	}
 	if a.haSetting("ha_fence_command") == "" {

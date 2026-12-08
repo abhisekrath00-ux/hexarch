@@ -192,7 +192,9 @@ func (a *App) Login(name, pw, ip string) (string, *User, error) {
 	a.DB.Exec(`UPDATE users SET failed=0, locked_until=0, last_login=? WHERE id=?`, now(), id)
 	tok := randToken()
 	exp := now() + int64(a.DB.SettingInt("session_timeout_min"))*60
-	if _, err := a.DB.Exec(`INSERT INTO sessions(token,user_id,expires,ip,created,last_seen) VALUES(?,?,?,?,?,?)`, hashToken(tok), id, exp, ip, now(), now()); err != nil && a.DB.Replica {
+	if _, err := a.DB.Exec(`INSERT INTO sessions(token,user_id,expires,ip,created,last_seen) VALUES(?,?,?,?,?,?)`, hashToken(tok), id, exp, ip, now(), now()); err != nil && (a.DB.Replica || a.ReprobeReplica()) {
+		// The local catalog became a replica under this running app (pg_rewind
+		// rejoin) without a restart: keep the sign-in usable with a memory session.
 		a.memSessions.Store(hashToken(tok), [2]int64{id, exp})
 	}
 	a.Audit(name, ip, "auth.login", name, "ok", "")
