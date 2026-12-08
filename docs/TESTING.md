@@ -14,7 +14,7 @@ Run everything: `scripts/test-all.sh` (go vet + `go test -count=1 ./...`).
 | UI click-through | Headless Chrome clicked every control on all 14 pages (about 100 controls, 20+ dialogs), submitted dialogs with empty input: no JS errors, validation messages shown; found and fixed one CSP-blocked inline handler |
 | systemd | Generated unit passes `systemd-analyze verify` (service not started) |
 | Failures | Corrupt copy skipped on read; all copies lost gives an error; locked key ring blocks encrypted reads only; returning disk resynced; missing disk degrades the set; spare rebuild; scrub repair |
-| HA | Takeover with epoch fencing, release, catalog rebuild from manifests (including empty catalog) |
+| HA | Takeover with epoch fencing, release, catalog rebuild from manifests (including empty catalog); mount/umount hooks gate the takeover; SES fault LED follows disk state (fake sg_ses); two real server processes with two PostgreSQL catalogs do a full planned switchover and back (`tests/ha/two-node-local.sh`, 19 pass / 0 fail / 1 VIP skip) |
 | Security | RBAC, lockout, CSRF header, token auth, audit chain verification, write-only SFTP |
 | API | End-to-end run over HTTP covering setup, login, upload, resumable upload, download, ZIP, search, tags, trash, sets, alerts, users; hot folder |
 | Array adapter | Exos `show disks` parser and the simulator |
@@ -28,6 +28,7 @@ Run everything: `scripts/test-all.sh` (go vet + `go test -count=1 ./...`).
 - `smartctl` and `sg_ses` against real drives; Exos CLI command text on real firmware (templates are configurable)
 - systemd unit start; `install.ps1`; Windows service mode at runtime
 - Proxmox HBA passthrough and the physical JBOD plug-over
+- The Windows HA kit: VIP on Windows (New-NetIPAddress), ha-disks.ps1 / install-ha-node.ps1 / ha-check.ps1, smartctl and sg_ses on Windows, IPMI or PDU fencing; the W1-W14 cases in docs/windows/TEST-CASES-WINDOWS-HA.md
 - Throughput and long-run soak (hundreds of TB, 84 disks); behaviour on ENOSPC at scale
 - BitLocker interplay (HexArch only records recovery keys)
 - UI flows with valid input in every dialog (API tests cover the same calls) and under non-admin roles

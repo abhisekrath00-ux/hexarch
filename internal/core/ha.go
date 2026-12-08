@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -253,7 +252,7 @@ func (a *App) Takeover(req TakeoverReq, user string) (*TakeoverReport, error) {
 	if mc := a.DB.Setting("ha_mount_command"); strings.TrimSpace(mc) != "" {
 		fenced := false
 		if cmd := a.DB.Setting("ha_fence_command"); cmd != "" {
-			out, err := exec.Command("sh", "-c", cmd).CombinedOutput()
+			out, err := hookCommand(cmd).CombinedOutput()
 			if err != nil {
 				rep.Fence = "fence command FAILED: " + strings.TrimSpace(string(out))
 			} else {
@@ -267,7 +266,7 @@ func (a *App) Takeover(req TakeoverReq, user string) (*TakeoverReport, error) {
 			}
 			rep.Fence = "admin confirmed: " + req.Confirm
 		}
-		if out, err := exec.Command("sh", "-c", mc).CombinedOutput(); err != nil {
+		if out, err := hookCommand(mc).CombinedOutput(); err != nil {
 			return nil, fmt.Errorf("ha_mount_command failed: %v: %s", err, strings.TrimSpace(string(out)))
 		}
 		preDone = true
@@ -296,7 +295,7 @@ func (a *App) Takeover(req TakeoverReq, user string) (*TakeoverReport, error) {
 	if (anyOwned || !released) && !preDone {
 		fenced := false
 		if cmd := a.DB.Setting("ha_fence_command"); cmd != "" {
-			out, err := exec.Command("sh", "-c", cmd).CombinedOutput()
+			out, err := hookCommand(cmd).CombinedOutput()
 			if err != nil {
 				rep.Fence = "fence command FAILED: " + strings.TrimSpace(string(out))
 			} else {
@@ -408,7 +407,7 @@ func (a *App) Release(user string) error {
 	a.ha.Message = "Disks released for switchover. The other server can take over now. You can power this server off."
 	a.mu.Unlock()
 	if uc := a.DB.Setting("ha_umount_command"); strings.TrimSpace(uc) != "" {
-		if out, err := exec.Command("sh", "-c", uc).CombinedOutput(); err != nil {
+		if out, err := hookCommand(uc).CombinedOutput(); err != nil {
 			a.Audit(user, "", "ha.release", a.Cfg.NodeID, "umount failed", strings.TrimSpace(string(out)))
 			return fmt.Errorf("disks are released but ha_umount_command failed: %v: %s. Unmount them by hand before the other node takes over", err, strings.TrimSpace(string(out)))
 		}

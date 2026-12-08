@@ -1,6 +1,6 @@
 # Production maturity matrix ("Level 3")
 
-Honest status per area as of v1.19.0. "Tested" means an automated test or a recorded run in the build sandbox. Nothing here has run on real Seagate hardware, a real Windows PC, or real multi-node VMs. **Do not treat the product as production-ready until the open items below are closed on real hardware.**
+Honest status per area as of v1.20.0. "Tested" means an automated test or a recorded run in the build sandbox. Nothing here has run on real Seagate hardware, a real Windows PC, or real multi-node VMs. **Do not treat the product as production-ready until the open items below are closed on real hardware.**
 
 | Area | State | Evidence | Open |
 |---|---|---|---|
@@ -26,6 +26,9 @@ Tested on Linux: `verify-install` against the lab (18 of 18, a wrong password fa
 
 ## Multi-VM HA kit (v1.19.0)
 Tested: the takeover/release mount hooks (`TestTakeoverMountHook`: mount only after fence or RELEASED, failing mount keeps the node standby, unmount runs on release); the full two-node run `tests/ha/two-node-local.sh` (two `hexarch serve` processes, two PostgreSQL catalogs, shared disk folders: 19 checks pass, 0 fail, VIP check skipped); `hexarch verify-ha` is the tool that run uses; the install scripts pass `bash -n` and the Proxmox VM script prints the right `qm` plan with `--dry-run`. Not tested: everything that needs a real Proxmox host (VM creation, PCI passthrough, `qm stop` fencing, a real VIP), real NTFS mounts via `ha-disks.sh`, host-down fencing. The untested items are the cases marked manual in docs/TEST-CASES-LINUX-HA.md.
+
+## Windows two-node HA kit (v1.20.0)
+Tested: cross-platform hook runner (sh on Unix, PowerShell on Windows) for the fence/mount/umount/alert hooks compiles for both targets and the Linux path is covered by the two-node suite and unit tests; the SES fault LED follows disk state (TestSESFaultLEDFollowsDiskState with a fake sg_ses, and no duplicate call when the state does not change); the Linux VIP path unchanged (its tests pass). Not tested: the Windows VIP path (New-NetIPAddress/Remove-NetIPAddress), ha-disks.ps1, install-ha-node.ps1, ha-check.ps1, smartctl/sg_ses on Windows against the real JBOD, and every manual case in docs/windows/TEST-CASES-WINDOWS-HA.md (W1-W14). Nothing ran on real Windows.
 
 ## How to re-run everything
     scripts/test-all.sh                       # vet + all tests

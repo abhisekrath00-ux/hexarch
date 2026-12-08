@@ -227,6 +227,37 @@ func (a *App) Locate(diskID string, secs int, user string) (string, error) {
 	return "no SES available: activity-blink fallback started", nil
 }
 
+// sesFaultLED lights the enclosure's per-bay fault LED when a disk turns SUSPECT and clears it
+// when the disk returns ONLINE. Best effort: no sg_device, no sg_ses or no bay mapping means no-op.
+func (a *App) sesFaultLED(diskID, state string) {
+	op := ""
+	switch state {
+	case "SUSPECT":
+		op = "--set=fault"
+	case "ONLINE":
+		op = "--clear=fault"
+	default:
+		return
+	}
+	d, err := a.GetDisk(diskID)
+	if err != nil || d.Bay <= 0 {
+		return
+	}
+	var enc *Enclosure
+	for i := range a.Cfg.Enclosures {
+		if a.Cfg.Enclosures[i].ID == d.Enclosure || (d.Enclosure == "" && i == 0) {
+			enc = &a.Cfg.Enclosures[i]
+		}
+	}
+	if enc == nil || enc.SGDevice == "" {
+		return
+	}
+	if _, err := exec.LookPath("sg_ses"); err != nil {
+		return
+	}
+	exec.Command("sg_ses", "--index="+fmt.Sprint(d.Bay-1), op, enc.SGDevice).Run()
+}
+
 // ClearLocate ends the locate indication.
 func (a *App) ClearLocate(diskID string) {
 	a.DB.Exec(`UPDATE disks SET locate_until=0 WHERE disk_id=?`, diskID)

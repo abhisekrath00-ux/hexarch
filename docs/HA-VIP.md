@@ -7,7 +7,7 @@ Two servers, one archive. The disks (a shared SAS array, or JBOD moved by hand) 
 Every 5 seconds each node reconciles its interface with its role:
 - active and ready: the VIP is added with `ip addr add` and announced with `arping -U` (if installed)
 - standby, frozen for switchover or not ready: the VIP is removed
-Settings: `ha_vip_cidr` (for example `192.168.10.50/24`), `ha_vip_iface` (for example `eth0`). Needs root or `NET_ADMIN`. Linux only. `GET /api/v1/ha/vip` shows the state.
+Settings: `ha_vip_cidr` (for example `192.168.10.50/24`), `ha_vip_iface` (Linux interface name such as `eth0`, Windows adapter alias from `Get-NetAdapter` such as `Ethernet`). Linux: needs root or `NET_ADMIN`; address announced with `arping -U` when present. Windows (since v1.20.0): the service runs as an administrator and the address is added with `New-NetIPAddress` / removed with `Remove-NetIPAddress`; Windows announces the move itself. `GET /api/v1/ha/vip` shows the state. The Windows path is untested on real Windows.
 
 ## Disk mounts (v1.19.0)
 The shared disks must never be auto-mounted by the OS (fstab `noauto`): a standby that mounts the

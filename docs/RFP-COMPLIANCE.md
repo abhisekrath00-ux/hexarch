@@ -88,7 +88,9 @@ All NOT SOFTWARE: server, 16-port 10GbE switch, 24-port 1GbE switch, firewall, r
 | 6.8.3 | Separate admin and normal user manuals | TESTED (present) | ADMIN-MANUAL.md, USER-MANUAL.md |
 | 6.8.4 | Disaster recovery process document | TESTED (present) | DR.md |
 | 6.8.5 | Installation and setup guide: hardware requirements, steps, troubleshooting | TESTED (present, new in 1.6.0) | INSTALL.md, TROUBLESHOOTING.md |
-| 6.8.6 | Compatible with the archival hardware and server | BUILT, NOT RUN ON REAL | Designed for the Seagate Exos X 5U84 and standard servers. Not run on them |
+OEM answers about the Exos 5U84 (December 2026) and the HexArch behaviour they map to: 12 Gb/s SAS JBOD, one external SAS HBA per server (9300-8e class, IT mode); two servers connected at the same time via the 6 mini-SAS HD ports; each drive presented individually, no enclosure RAID (HexArch mirrors across drives itself); no LUN mapping, so disk ownership is host-side (standby keeps disks offline/unmounted, HexArch onlines/mounts only at takeover, epoch fencing blocks a stale writer); per-drive health/serial/temperature/bay via SES and smartmontools; locate and fault LEDs via SES (locate from the Disks page, fault LED follows disk state since v1.20.0). Full plan: docs/windows/HA-WINDOWS.md.
+
+| 6.8.6 | Compatible with the archival hardware and server | BUILT, NOT RUN ON REAL | Designed for the Seagate Exos 5U84 JBOD (OEM-confirmed: 12 Gb/s SAS, two servers direct, per-drive, no LUN mapping, SES health and LEDs) and standard servers. Not run on them |
 | 6.8.7 | 7 days training, 3 months support | TRAINING.md covers the 7 days. Delivery is NOT SOFTWARE | |
 
 ## Qualitative requirements, documents and support

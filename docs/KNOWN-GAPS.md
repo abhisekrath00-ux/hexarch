@@ -3,7 +3,7 @@
 This list is the honest state at v1.19.0. "Untested" means the code exists and its logic is covered where possible, but it has not run against the real thing.
 
 ## Never run on real hardware or real services
-- Seagate Exos X 5U84 specifics: SES LEDs, slot mapping, Exos CLI, SMART through SAS. Simulated only.
+- Seagate Exos 5U84 on the real unit: SES locate and fault LEDs, slot mapping, SMART through the SAS HBA. Simulated only. (OEM confirmed it is a plain JBOD: per-drive exposure, no enclosure RAID, no LUN mapping; the Exos SSH CLI adapter exists only for controller-based arrays.)
 - A real NTFS mount (ntfs3 or ntfs-3g) and a real Windows PC reading the disks. Name, path and case rules are unit tested; the mounts are not.
 - Docker and Docker Compose: the single-command installer was run with a stub Docker and its `--check` mode ran for real. The images, PostgreSQL, OpenSearch, Prometheus and Grafana containers have never been started.
 - OpenSearch: tested against a small fake server that speaks only the calls HexArch makes. Real relevance, mapping and memory behaviour are unverified.

@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -35,8 +36,40 @@ func vipHas(run CmdRunner, iface, cidr string) bool {
 	if err != nil {
 		return false
 	}
+	if runtime.GOOS == "windows" {
+		_, err := run("powershell", "-NoProfile", "-Command",
+			fmt.Sprintf("exit [int](-not (Get-NetIPAddress -InterfaceAlias '%s' -IPAddress '%s' -ErrorAction SilentlyContinue))", iface, ip.String()))
+		return err == nil
+	}
 	out, err := run("ip", "-o", "addr", "show", "dev", iface)
 	return err == nil && strings.Contains(out, ip.String()+"/")
+}
+
+// vipAdd and vipDel move the VIP on or off the interface. On Windows the interface is the
+// adapter alias from Get-NetAdapter (for example "Ethernet"); adding an address makes Windows
+// announce it (gratuitous ARP / neighbor advertisement) by itself.
+func vipAdd(run CmdRunner, iface, cidr string) (string, error) {
+	if runtime.GOOS == "windows" {
+		ip, n, _ := net.ParseCIDR(cidr)
+		ones, _ := n.Mask.Size()
+		return run("powershell", "-NoProfile", "-Command",
+			fmt.Sprintf("New-NetIPAddress -InterfaceAlias '%s' -IPAddress '%s' -PrefixLength %d -ErrorAction Stop | Out-Null", iface, ip.String(), ones))
+	}
+	out, err := run("ip", "addr", "add", cidr, "dev", iface)
+	if err == nil {
+		ip, _, _ := net.ParseCIDR(cidr)
+		run("arping", "-U", "-c", "3", "-I", iface, ip.String()) // tell the switch and neighbours (best effort)
+	}
+	return out, err
+}
+
+func vipDel(run CmdRunner, iface, cidr string) (string, error) {
+	if runtime.GOOS == "windows" {
+		ip, _, _ := net.ParseCIDR(cidr)
+		return run("powershell", "-NoProfile", "-Command",
+			fmt.Sprintf("Remove-NetIPAddress -InterfaceAlias '%s' -IPAddress '%s' -Confirm:$false -ErrorAction Stop", iface, ip.String()))
+	}
+	return run("ip", "addr", "del", cidr, "dev", iface)
 }
 
 // VIPReconcile makes the interface match the node role: the ACTIVE node holds the VIP,
@@ -60,17 +93,15 @@ func (a *App) VIPReconcile(run CmdRunner) VIPStatus {
 	has := vipHas(run, iface, cidr)
 	switch {
 	case want && !has:
-		if out, err := run("ip", "addr", "add", cidr, "dev", iface); err != nil {
+		if out, err := vipAdd(run, iface, cidr); err != nil {
 			st.Message = "could not add VIP: " + strings.TrimSpace(out)
-			a.Alert("ERROR", "ha.vip", iface, st.Message, "Check that this node has the interface and the NET_ADMIN capability.", "ha.vip.add")
+			a.Alert("ERROR", "ha.vip", iface, st.Message, "Linux: the node needs the interface and NET_ADMIN. Windows: run the service as an administrator.", "ha.vip.add")
 			return st
 		}
-		// tell the switch and neighbours the address moved (best effort)
-		run("arping", "-U", "-c", "3", "-I", iface, ip.String())
 		a.Audit("system", "", "ha.vip.acquire", cidr, "ok", iface)
 		has = true
 	case !want && has:
-		if out, err := run("ip", "addr", "del", cidr, "dev", iface); err != nil {
+		if out, err := vipDel(run, iface, cidr); err != nil {
 			st.Message = "could not remove VIP: " + strings.TrimSpace(out)
 			return st
 		}

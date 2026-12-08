@@ -72,7 +72,7 @@ Not implemented: automatic failover with a witness, and streaming catalog replic
 
 ## Array adapter
 
-Controller based enclosures (for example Seagate Exos X) present volumes, not drives, so `smartctl` and `sg_ses` cannot see the drives. Setting `"array": {"type":"exos", ...}` in the config makes HexArch read drive health, serial and temperature and light locate LEDs through the array's SSH CLI. `type: "sim"` reads a JSON file for tests and the lab. The adapter maps array slots to HexArch bays by number.
+The reference hardware (Seagate Exos 5U84) is a plain JBOD per the OEM: every drive is directly visible over SAS, so `smartctl` and SES (`sg_ses`) work as-is and no array adapter is configured. Only controller-based enclosures that present volumes instead of drives hide the drives from those tools; Setting `"array": {"type":"exos", ...}` in the config makes HexArch read drive health, serial and temperature and light locate LEDs through the array's SSH CLI. `type: "sim"` reads a JSON file for tests and the lab. The adapter maps array slots to HexArch bays by number.
 
 ## Security
 

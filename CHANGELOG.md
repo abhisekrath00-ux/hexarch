@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.20.0
+Bare-metal Windows Server HA path, and the Exos 5U84 confirmed as a plain JBOD (OEM answers).
+- Windows two-node HA is now the primary path: docs/windows/HA-WINDOWS.md (connection plan: one 12 Gb/s SAS HBA per server to the two IOMs, disk ownership by Windows offline/online instead of LUN mapping, fencing by BMC/IPMI or PDU, VIP on Windows, install order, day-2 rules) and docs/windows/TEST-CASES-WINDOWS-HA.md (W1-W14 with pass criteria).
+- PowerShell tools in packaging/multivm/ (also in the Windows zip): install-ha-node.ps1 (one command per node), ha-disks.ps1 (online+mount / unmount+offline the shared disks from a CSV map), ha-check.ps1.
+- The fence/mount/umount and alert shell hooks now run through PowerShell on Windows (sh on Unix), so the HA hooks work on Windows Server.
+- The VIP manager works on Windows: New-NetIPAddress / Remove-NetIPAddress on the adapter alias; Windows announces the move itself.
+- The bay fault LED now follows disk state over SES (sg_ses --set/--clear=fault): lights when a disk turns SUSPECT, clears when it is back ONLINE.
+- docs/OPERATIONS.md section 8 rewritten: the 5U84 is a JBOD (OEM-confirmed), so smartctl + SES is the path; the Exos SSH CLI adapter is documented as controller-arrays-only. RFP-COMPLIANCE.md maps the OEM answers to HexArch behaviour.
+
 ## 1.19.0
 Multi-VM high availability: install scripts, mount hooks, a Proxmox guide and an HA verifier.
 - New settings `ha_mount_command` and `ha_umount_command`: HexArch mounts the shared disks itself at takeover and unmounts them at release. The standby keeps the disks unmounted (fstab `noauto`), so two nodes can never write to the same NTFS volumes. When a mount hook is set, takeover first fences the peer (or accepts `SERVER-OFF` / `RELEASED`), then mounts; a failing mount aborts the takeover and the node stays standby. A failing unmount makes release return an error.

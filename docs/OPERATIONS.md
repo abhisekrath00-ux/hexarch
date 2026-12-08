@@ -75,16 +75,18 @@ Keys page: create the key ring (passphrase, or k-of-n split shares). Policies wi
 
 BitLocker: enable it on the volumes with Windows tools, then store recovery keys on the Keys page (stored encrypted). HexArch does not unlock BitLocker.
 
-## 8. Seagate Exos X 5U84 (controller array)
+## 8. Seagate Exos 5U84 (JBOD, OEM-confirmed)
 
-The Exos is a RAID array, not a plain JBOD. To keep HexArch's own mirroring, expose **each drive as its own single-drive volume** (ask the OEM whether and how; it needs confirming on the real unit). Drives must be SAS. Both controllers can be cabled to both servers; map the volumes to only the active server, or to both and rely on HexArch fencing.
+The supplied unit is a plain JBOD (OEM answers, December 2026): 12 Gb/s SAS I/O modules, each server connects with its own SAS HBA (for example Broadcom 9300-8e, IT mode), two servers can be attached at the same time, every drive is presented individually with no enclosure RAID, and there is no LUN mapping or unmapping. Drive health, serial, temperature, bay position and the locate/fault LEDs come from SES and host-side tools.
 
-Because the server sees volumes, set:
+So HexArch uses the plain JBOD path, not an array adapter: `smartctl` reads each drive and `sg_ses` drives the enclosure (set `enclosures[0].sg_device`, for example `/dev/sg3` on Linux or the SES generic device from Device Manager on Windows). Disk ownership between the two servers is host-side: on Windows the standby keeps the shared disks offline, on Linux unmounted; HexArch onlines/mounts them only at takeover. The full wiring and setup: docs/windows/HA-WINDOWS.md (bare-metal Windows) or docs/PROXMOX-HA.md (VMs).
+
+Only for a controller-based enclosure that hides drives behind volumes (not this JBOD) there is an SSH CLI adapter:
 
 ```json
 "array": { "type": "exos", "host": "10.0.0.50", "user": "manage", "port": 22 }
 ```
-and export `HEXARCH_ARRAY_PASSWORD`. HexArch then reads drive health, serial and temperature and lights locate LEDs through the array CLI (`show disks`, `set led disk <slot> enable`). The command text can be changed with `show_disks_cmd`, `locate_on_cmd`, `locate_off_cmd`. **Untested on real firmware**: verify on site.
+with `HEXARCH_ARRAY_PASSWORD` exported. It reads drive health, serial and temperature and lights locate LEDs through the array CLI (`show disks`, `set led disk <slot> enable`); the command text can be changed with `show_disks_cmd`, `locate_on_cmd`, `locate_off_cmd`. **Untested on real firmware.**
 
 ## 9. Monitoring
 

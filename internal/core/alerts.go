@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"net/smtp"
-	"os/exec"
 	"strings"
 	"time"
 )
@@ -221,7 +220,7 @@ func (n *defaultNotifier) Notify(al AlertRec, repeat bool) {
 		}
 	}
 	if cmd := a.DB.Setting("sms_command"); cmd != "" && al.Level == "CRITICAL" {
-		c := exec.Command("sh", "-c", cmd)
+		c := hookCommand(cmd)
 		c.Env = append(c.Environ(), "HEXARCH_ALERT="+oneLine(al.Subject+": "+al.Message))
 		c.Run()
 	}

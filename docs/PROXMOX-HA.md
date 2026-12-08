@@ -1,5 +1,7 @@
 # HexArch HA on Proxmox: two VMs, one archive
 
+If you deploy on two bare-metal Windows Servers instead, use docs/windows/HA-WINDOWS.md; this guide is the virtualized alternative.
+
 Audience: the administrator building the production install. Everything here uses only free,
 open-source parts (Proxmox VE, Debian/Ubuntu guests, PostgreSQL, NTFS-3G/kernel ntfs3). No license
 keys, no paid add-ons.

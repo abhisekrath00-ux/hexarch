@@ -369,4 +369,5 @@ func (a *App) setDiskState(id, state string) {
 		return
 	}
 	a.DB.Exec(`UPDATE disks SET state=?, state_since=? WHERE disk_id=?`, state, now(), id)
+	a.sesFaultLED(id, state)
 }
