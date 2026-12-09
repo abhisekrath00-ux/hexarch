@@ -28,8 +28,9 @@ $pgSvc = (Get-Service postgresql* | Select-Object -First 1).Name
 if (-not $pgSvc) { throw "no postgresql* service found" }
 if (-not $env:PGSUPER_PASS) { throw 'set $env:PGSUPER_PASS to the postgres superuser password on THIS laptop first' }
 if (-not $VipIface) { $VipIface = (Get-NetAdapter | Where-Object Status -eq 'Up' | Select-Object -First 1).Name }
-$pgData = (& $psql -U postgres -h 127.0.0.1 -tAc "SHOW data_directory" 2>$null)
-if (-not $pgData) { $env:PGPASSWORD = $env:PGSUPER_PASS; $pgData = (& $psql -U postgres -h 127.0.0.1 -tAc "SHOW data_directory").Trim() }
+$env:PGPASSWORD = $env:PGSUPER_PASS
+$pgData = (& $psql -U postgres -h 127.0.0.1 -tAc "SHOW data_directory").Trim()
+if (-not $pgData) { throw "cannot read the PostgreSQL data directory - is PGSUPER_PASS correct for THIS laptop?" }
 $conf = 'C:\ProgramData\HexArch\config.json'
 $lib  = 'C:\ProgramData\HexArch'
 
@@ -82,6 +83,9 @@ Write-Host "   no fence device: automatic failover stays OFF; failover = confirm
 
 Write-Host "== 6/6 start ==" -ForegroundColor Cyan
 Start-Service HexArch; Start-Sleep 3
-try { $h = Invoke-RestMethod -SkipCertificateCheck -TimeoutSec 15 -Uri "https://127.0.0.1:8443/api/v1/health"; Write-Host "   health: $($h.status)" }
+add-type @" using System.Net; using System.Security.Cryptography.X509Certificates;
+public class Idem { public static void Off(){ ServicePointManager.ServerCertificateValidationCallback = delegate { return true; }; } } "@
+[Idem]::Off()
+try { $h = Invoke-RestMethod -TimeoutSec 15 -Uri "https://127.0.0.1:8443/api/v1/health"; Write-Host "   health: $($h.status)" }
 catch { Write-Host "   app not answering yet: check Get-Service HexArch and the logs" -ForegroundColor Yellow }
 Write-Host "Standby ready. Sign in with laptop 1's admin (replicated). On laptop 1: High availability -> Add second node, enter this laptop's IP." -ForegroundColor Green

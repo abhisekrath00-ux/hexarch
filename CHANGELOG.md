@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.22.1
+Laptop-kit hotfix before the first real run: the health checks in install-laptop1/2.ps1 used Invoke-RestMethod -SkipCertificateCheck, which does not exist in the stock Windows PowerShell 5.1 (both scripts would have failed at the final step); switched to the same certificate-callback pattern as ha-check.ps1. install-laptop2.ps1 also read the PostgreSQL data directory before setting the superuser password, which would have hung psql on a password prompt; the password is now set first, with a clear error if it is wrong.
+
 ## 1.22.0
 Two-Windows-laptop test kit and on-device release-key generation.
 - Laptop HA kit (`windows-laptop-kit` in the Windows zip): `install-laptop1.ps1` / `install-laptop2.ps1` install HexArch natively on two Windows laptops on the same LAN - laptop 1 hosts the simulated shared archive as an SMB share (mapped to a drive letter ONLY by the active laptop via `laptop-disks.ps1`, mirroring JBOD ownership), real PostgreSQL 16 streaming replication laptop 1 -> laptop 2 (pg_basebackup join), a real floating address on the LAN, one-click failback. No fence device exists on laptops, so automatic failover stays off and failover is a confirmed manual step. Guide: docs/windows/LAPTOP-HA.md; cases: docs/windows/TEST-CASES-LAPTOP-HA.md (L1-L15 plus the automatic `verify-ha -switchover` run, with the report hash-signed by the on-device key).

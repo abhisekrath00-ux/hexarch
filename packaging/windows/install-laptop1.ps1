@@ -80,7 +80,10 @@ Set-KV ha_auto_takeover "false"   # laptops have no fence device: takeover is al
 
 Write-Host "== 6/7 start ==" -ForegroundColor Cyan
 Start-Service HexArch; Start-Sleep 3
-try { $h = Invoke-RestMethod -SkipCertificateCheck -TimeoutSec 15 -Uri "https://127.0.0.1:8443/api/v1/health"; Write-Host "   health: $($h.status)" }
+add-type @" using System.Net; using System.Security.Cryptography.X509Certificates;
+public class Idem { public static void Off(){ ServicePointManager.ServerCertificateValidationCallback = delegate { return true; }; } } "@
+[Idem]::Off()
+try { $h = Invoke-RestMethod -TimeoutSec 15 -Uri "https://127.0.0.1:8443/api/v1/health"; Write-Host "   health: $($h.status)" }
 catch { Write-Host "   app not answering yet: check Get-Service HexArch and the logs" -ForegroundColor Yellow }
 
 Write-Host "== 7/7 done - SAVE THESE (shown once) ==" -ForegroundColor Cyan
