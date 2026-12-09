@@ -212,6 +212,18 @@ docker exec -e HEXARCH_PASSWORD="$HEXARCH_ADMIN_PASS" hexarch-app-1 hexarch user
 for i in $(seq 1 30); do curl -sk https://127.0.0.1:8443/api/v1/health >/dev/null 2>&1 && break; sleep 2; done
 curl -sk https://127.0.0.1:8443/api/v1/health >/dev/null 2>&1 || { echo "app did not come up: docker logs hexarch-app-1"; exit 1; }
 
+say "Release key (generated on THIS server; docs/RELEASE-KEY.md)"
+if ! docker exec hexarch-app-1 test -f /var/lib/hexarch/release.key 2>/dev/null; then
+  if [ -z "${HEXSIGN_PASSPHRASE:-}" ]; then
+    read -rsp "Choose a passphrase for the release key (12+ characters): " HEXSIGN_PASSPHRASE; echo
+    read -rsp "Type it again: " HEXSIGN_PASSPHRASE2; echo
+    [ "$HEXSIGN_PASSPHRASE" = "$HEXSIGN_PASSPHRASE2" ] || { echo "passphrases differ"; exit 1; }
+    unset HEXSIGN_PASSPHRASE2
+  fi
+  docker exec -e HEXSIGN_PASSPHRASE="$HEXSIGN_PASSPHRASE" hexarch-app-1 hexarch release-keygen -out /var/lib/hexarch/release.key -pub /var/lib/hexarch/release.pub
+  unset HEXSIGN_PASSPHRASE
+fi
+
 say "Server 1 ready"
 echo "Dashboard:  https://${MY_IP}:8443   (after pairing, use the floating address: https://${VIP_CIDR%/*})"
 echo "Admin user: admin"

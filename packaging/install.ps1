@@ -4,7 +4,7 @@
    powershell -ExecutionPolicy Bypass -File .\install.ps1 [-Host name] [-Disks 'D:\\ARCH*,E:\\ARCH*'] [-Yes] [-DatabaseUrl postgres://...  |  -Sqlite] [-AllowFolders (test only: use plain folders as disks)]
  Installs hexarch.exe as the Windows service "HexArch" and opens firewall port 8443.
 #>
-param([string]$HostName = "", [string]$Disks = "", [switch]$Yes, [switch]$NoStart, [string]$DatabaseUrl = "", [switch]$Sqlite, [switch]$AllowFolders)
+param([string]$HostName = "", [string]$Disks = "", [switch]$Yes, [switch]$NoStart, [string]$DatabaseUrl = "", [switch]$Sqlite, [switch]$AllowFolders, [switch]$NoKeygen)
 $ErrorActionPreference = "Stop"
 function Say($m){ Write-Host "  $m" -ForegroundColor Cyan }
 function Ok($m){ Write-Host "  [ok] $m" -ForegroundColor Green }
@@ -47,6 +47,27 @@ sc.exe failure HexArch reset= 86400 actions= restart/5000/restart/5000/restart/3
 New-NetFirewallRule -DisplayName "HexArch web" -Direction Inbound -Protocol TCP -LocalPort 8443 -Action Allow -ErrorAction SilentlyContinue | Out-Null
 Ok "service registered, firewall port 8443 opened"
 if (-not $NoStart) { Start-Service HexArch; Start-Sleep 2; Ok "service is $((Get-Service HexArch).Status)" }
+if (-not $NoKeygen -and -not (Test-Path "$data\release.key")) {
+  Say "release signing key: generated on THIS machine, the private key never leaves it (docs/RELEASE-KEY.md)"
+  $pass = $env:HEXSIGN_PASSPHRASE
+  if (-not $pass -and $Yes) {
+    Write-Host "  skipped (unattended and HEXSIGN_PASSPHRASE not set). Later: & '$dir\hexarch.exe' release-keygen -out '$data\release.key' -pub '$data\release.pub'" -ForegroundColor Yellow
+  } else {
+  if (-not $pass) {
+    $p1 = Read-Host "  Choose a passphrase for the release key (12+ characters)" -AsSecureString
+    $p2 = Read-Host "  Type it again" -AsSecureString
+    $s1 = [System.Net.NetworkCredential]::new('', $p1).Password
+    $s2 = [System.Net.NetworkCredential]::new('', $p2).Password
+    if ($s1 -cne $s2) { throw "passphrases differ" }
+    $pass = $s1
+  }
+  $env:HEXSIGN_PASSPHRASE = $pass
+  try { & "$dir\hexarch.exe" release-keygen -out "$data\release.key" -pub "$data\release.pub"
+        if ($LASTEXITCODE) { throw "release-keygen failed" }
+        Ok "release key at $data\release.key - back it up to two offline places"
+  } finally { Remove-Item Env:HEXSIGN_PASSPHRASE -ErrorAction SilentlyContinue }
+  }
+} elseif (Test-Path "$data\release.key") { Ok "release key already exists (kept)" }
 Write-Host "`n  HexArch is installed." -ForegroundColor Green
 Write-Host "  Open   https://${HostName}:8443 and create the administrator (first run)."
 Write-Host "  Trust  copy $data\data\tls\ca.crt to client PCs to remove the browser warning."

@@ -1,6 +1,6 @@
 # Production maturity matrix ("Level 3")
 
-Honest status per area as of v1.21.1. "Tested" means an automated test or a recorded run in the build sandbox. Nothing here has run on real Seagate hardware, a real Windows PC, or real multi-node VMs. **Do not treat the product as production-ready until the open items below are closed on real hardware.**
+Honest status per area as of v1.22.0. "Tested" means an automated test or a recorded run in the build sandbox. Nothing here has run on real Seagate hardware, a real Windows PC, or real multi-node VMs. **Do not treat the product as production-ready until the open items below are closed on real hardware.**
 
 | Area | State | Evidence | Open |
 |---|---|---|---|
@@ -33,6 +33,9 @@ Tested: PostgreSQL streaming replication between two real PostgreSQL 16 clusters
 Two-machine simulation (v1.21.1): two isolated nodes (user+mount namespaces), real PostgreSQL 16 clusters, the REAL install-server1.sh / install-server2.sh / enable-ha-on-standalone.sh end to end on fresh nodes, a simulated JBOD (ext4 binds) and VIP (TCP proxy). All of C1, C3-C15 pass (C2 offline bundle not simulated); `verify-ha -switchover` passes 21/21 with byte-identical reads both directions. Measured: planned takeover 0.36 s, VIP moves ~5 s, one-click failback VIP move 5.0 s, unplanned kill with armed automatic takeover: fence+promote+mount+VIP+active ~15 s from detection; pg_rewind rejoin 1.1 s. The simulation found and fixed six real defects (see the v1.21.1 changelog), including a health check that made a healthy peer look dead (would have fenced a live server) and restart role amnesia after takeover. The per-case table is in docs/TEST-CASES-CONTAINER-HA.md.
 
 Not tested: real Debian 12 servers, real Docker hosts, the offline bundle path, a real JBOD with real by-path devices, ntfs-3g on the real NTFS disks, a real VIP on real NICs, a real fence device, and any multi-hour soak; the manual cases are docs/TEST-CASES-CONTAINER-HA.md C1-C15.
+
+## Two-laptop Windows test kit and on-device release key (v1.22.0)
+Tested: the on-device release-key path end to end on Linux - shared key format unit tests (roundtrip, wrong passphrase, tamper, legacy hexsign-file compatibility), API tests (generate, status, overwrite refused, generation during first-run setup), the full API coverage suite (now 157 endpoints), and a CLI smoke run (`hexarch release-keygen` -> `hexsign sign` -> `hexsign verify`, overwrite refused). Not tested: every PowerShell piece of the laptop kit (install-laptop1.ps1, install-laptop2.ps1, laptop-disks.ps1, the install.ps1 keygen prompt), real PostgreSQL streaming replication on Windows, the SMB-share-as-JBOD stand-in, the Windows VIP on a real LAN, and the L1-L15 cases themselves. Those results come from the owner's two-laptop run of docs/windows/TEST-CASES-LAPTOP-HA.md, returned as a hash-signed report.
 
 ## Windows two-node HA kit (v1.20.0)
 Tested: cross-platform hook runner (sh on Unix, PowerShell on Windows) for the fence/mount/umount/alert hooks compiles for both targets and the Linux path is covered by the two-node suite and unit tests; the SES fault LED follows disk state (TestSESFaultLEDFollowsDiskState with a fake sg_ses, and no duplicate call when the state does not change); the Linux VIP path unchanged (its tests pass). Not tested: the Windows VIP path (New-NetIPAddress/Remove-NetIPAddress), ha-disks.ps1, install-ha-node.ps1, ha-check.ps1, smartctl/sg_ses on Windows against the real JBOD, and every manual case in docs/windows/TEST-CASES-WINDOWS-HA.md (W1-W14). Nothing ran on real Windows.

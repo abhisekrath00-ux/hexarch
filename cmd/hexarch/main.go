@@ -28,7 +28,7 @@ import (
 	"github.com/hexmon/hexarch/web"
 )
 
-var version = "1.21.1"
+var version = "1.22.0"
 
 // stopCh lets the Windows service wrapper ask serve to shut down.
 var stopCh = make(chan struct{})
@@ -58,6 +58,10 @@ func main() {
 	}
 	if cmd == "import" {
 		runImport(os.Args[2:])
+		return
+	}
+	if cmd == "release-keygen" { // its own flags, parsed before the shared -config set
+		releaseKeygen(os.Args[2:])
 		return
 	}
 	if cmd == "netcfg" {
@@ -99,6 +103,7 @@ func main() {
 		serve(*cfgPath)
 	case "menu":
 		menu(*cfgPath)
+
 	case "config-check":
 		cfg, err := core.LoadConfig(*cfgPath)
 		if err != nil {

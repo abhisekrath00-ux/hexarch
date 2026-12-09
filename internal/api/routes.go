@@ -57,10 +57,11 @@ func (s *Server) table() []Route {
 	})
 	add("POST", "/setup", Public, "System", "Create the first administrator. Only works while there are no users.", func(c *Ctx) {
 		var b struct {
-			Name     string `json:"name"`
-			FullName string `json:"full_name"`
-			Password string `json:"password"`
-			Org      string `json:"org"`
+			Name              string `json:"name"`
+			FullName          string `json:"full_name"`
+			Password          string `json:"password"`
+			Org               string `json:"org"`
+			ReleasePassphrase string `json:"release_passphrase"`
 		}
 		if !c.in(&b) {
 			return
@@ -81,8 +82,36 @@ func (s *Server) table() []Route {
 			a.DB.SetSetting("org_name", b.Org)
 		}
 		a.Audit(u.Name, c.ip(), "setup.admin", u.Name, "ok", "")
+		if b.ReleasePassphrase != "" {
+			info, err := a.GenerateReleaseKey(b.ReleasePassphrase)
+			if err != nil {
+				c.bad(err)
+				return
+			}
+			a.Audit(u.Name, c.ip(), "release-key.generate", info.Fingerprint, "ok", "during first-run setup")
+			c.ok(map[string]any{"user": u, "release_key": info})
+			return
+		}
 		c.ok(u)
-	}, "", "{name, full_name, password, org}")
+	}, "", "{name, full_name, password, org, release_passphrase?}")
+	add("GET", "/system/release-key", Admin, "System", "Whether this device holds a release signing key (public key and fingerprint only).", func(c *Ctx) {
+		c.ok(a.ReleaseKeyStatus())
+	})
+	add("POST", "/system/release-key", Admin, "System", "Generate the release signing key ON THIS DEVICE. Body {passphrase} (12+ chars). Refuses to overwrite an existing key. The private key never leaves the device; only the passphrase is chosen by the owner.", func(c *Ctx) {
+		var b struct {
+			Passphrase string `json:"passphrase"`
+		}
+		if !c.in(&b) {
+			return
+		}
+		info, err := a.GenerateReleaseKey(b.Passphrase)
+		if err != nil {
+			jerr(c.W, 409, err.Error())
+			return
+		}
+		a.Audit(c.uname(), c.ip(), "release-key.generate", info.Fingerprint, "ok", "")
+		c.ok(info)
+	}, "", "{passphrase}")
 	add("POST", "/auth/login", Public, "Auth", "Sign in. Sets the hx_session cookie and also returns the token for scripts.", func(c *Ctx) {
 		var b struct {
 			Name     string `json:"name"`

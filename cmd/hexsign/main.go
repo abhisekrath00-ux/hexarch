@@ -11,23 +11,19 @@ package main
 
 import (
 	"bufio"
-	"crypto/aes"
-	"crypto/cipher"
 	"crypto/ed25519"
-	"crypto/pbkdf2"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"flag"
 	"fmt"
 	"os"
 	"strings"
 
+	hxcrypto "github.com/hexmon/hexarch/internal/crypto"
 	"golang.org/x/term"
 )
 
-const magic = "HXKEY1"
-const iterations = 600000
+const magic = hxcrypto.ReleaseKeyMagic
 
 func die(e error) {
 	fmt.Fprintln(os.Stderr, "hexsign:", e)
@@ -56,43 +52,14 @@ func askPass(prompt string) string {
 }
 
 func seal(priv []byte, pass string) string {
-	salt := make([]byte, 16)
-	rand.Read(salt)
-	k, err := pbkdf2.Key(sha256.New, pass, salt, iterations, 32)
+	s, err := hxcrypto.SealReleaseKey(ed25519.PrivateKey(priv), pass)
 	must(err)
-	blk, _ := aes.NewCipher(k)
-	g, _ := cipher.NewGCM(blk)
-	nonce := make([]byte, g.NonceSize())
-	rand.Read(nonce)
-	ct := g.Seal(nil, nonce, priv, []byte(magic))
-	return magic + ":" + hex.EncodeToString(salt) + ":" + hex.EncodeToString(nonce) + ":" + hex.EncodeToString(ct) + "\n"
+	return s
 }
 
 func open(txt string, pass string) ([]byte, error) {
-	p := strings.Split(strings.TrimSpace(txt), ":")
-	if len(p) != 4 || p[0] != magic {
-		return nil, fmt.Errorf("not an encrypted HexArch key file")
-	}
-	salt, e1 := hex.DecodeString(p[1])
-	nonce, e2 := hex.DecodeString(p[2])
-	ct, e3 := hex.DecodeString(p[3])
-	if e1 != nil || e2 != nil || e3 != nil {
-		return nil, fmt.Errorf("key file is damaged")
-	}
-	k, err := pbkdf2.Key(sha256.New, pass, salt, iterations, 32)
-	if err != nil {
-		return nil, err
-	}
-	blk, _ := aes.NewCipher(k)
-	g, _ := cipher.NewGCM(blk)
-	if len(nonce) != g.NonceSize() || len(salt) < 8 {
-		return nil, fmt.Errorf("key file is damaged")
-	}
-	pt, err := g.Open(nil, nonce, ct, []byte(magic))
-	if err != nil {
-		return nil, fmt.Errorf("wrong passphrase or damaged key file")
-	}
-	return pt, nil
+	k, err := hxcrypto.OpenReleaseKey(txt, pass)
+	return []byte(k), err
 }
 
 func loadKey(f string) []byte {
@@ -138,7 +105,7 @@ func main() {
 		body := hex.EncodeToString(s) + "\n"
 		if !*plain {
 			a := askPass("Choose a passphrase for the new release key (12+ characters): ")
-			if len(a) < 12 {
+			if len(a) < hxcrypto.ReleaseKeyMinPass {
 				die(fmt.Errorf("passphrase too short"))
 			}
 			if os.Getenv("HEXSIGN_PASSPHRASE") == "" && askPass("Type it again: ") != a {
@@ -148,8 +115,7 @@ func main() {
 		}
 		must(os.WriteFile(*out, []byte(body), 0o600))
 		must(os.WriteFile(*pub, []byte(hex.EncodeToString(p)+"\n"), 0o644))
-		fp := sha256.Sum256(p)
-		fmt.Printf("Private key written to %s (keep it and the passphrase safe; no one can recover either).\nPublic key written to %s\nPublic key fingerprint (SHA-256): %s\n", *out, *pub, hex.EncodeToString(fp[:]))
+		fmt.Printf("Private key written to %s (keep it and the passphrase safe; no one can recover either).\nPublic key written to %s\nPublic key fingerprint (SHA-256): %s\n", *out, *pub, hxcrypto.ReleaseFingerprint(p))
 	case "sign":
 		k := loadKey(*key)
 		for _, f := range fs.Args() {
