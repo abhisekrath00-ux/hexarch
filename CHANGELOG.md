@@ -1,6 +1,7 @@
 # Changelog
 
 ## 1.22.2
+- Development release-signing key regenerated on 11 Dec 2026 (the previous development key was lost with the build sandbox). `keys/release.pub` now carries the new development key, so releases from v1.22.2 verify against it; releases up to v1.22.1 verify against the earlier development key. Neither is the production key: that one is generated on the owner's device at install time (docs/RELEASE-KEY.md).
 One command per machine, with no registry and no prebuilt image.
 - Two-server HA installers (`install-server1.sh`, `install-server2.sh`) now get the HexArch image themselves: an image already on the machine, else the offline bundle, else `HEXARCH_IMAGE_URL` (a `docker save` tarball, the path a published image asset would use), else they clone the public source at the release tag and `docker build` it on that server. The old behaviour - refusing to continue unless someone had built the image elsewhere - is gone, so the HA path is a genuine one-paste install per node.
 - `container/hexarch-setup.sh` works as a standalone download: it fetches the release files itself when the compose files are not next to it, and builds the HexArch image from the public source when there is no offline bundle. `curl -fsSL .../container/hexarch-setup.sh -o /tmp/hx.sh && sudo bash /tmp/hx.sh` is the whole single-server Docker install.
