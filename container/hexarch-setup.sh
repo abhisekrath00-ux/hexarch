@@ -9,7 +9,7 @@
 #            --stop (stop the stack, data is kept)
 # Works offline: put the Docker packages in ./docker-offline/ and the images in ./images/ (see make-offline-bundle.sh).
 set -uo pipefail
-cd "$(dirname "$0")"
+[ -f "$0" ] && cd "$(dirname "$0")"
 CHECK=0 YES=0 MON=0 NTPS=0 KEEPIP=0 IFACE="" IPCIDR="" GW="" DNS="" DISKS=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -35,6 +35,20 @@ ask() { # ask "question" default
   [ -t 0 ] || { echo "$2"; return; }
   read -r -p "$1 [$2]: " a; echo "${a:-$2}"
 }
+
+VER="${HEXARCH_VERSION:-1.22.2}"
+REPO="${HEXARCH_REPO:-https://github.com/abhisekrath00-ux/hexarch}"
+if [ ! -f docker-compose.yml ]; then
+  say "Fetching the HexArch $VER files"
+  tmp="$(mktemp -d)"
+  url="$REPO/releases/download/v$VER/hexarch-$VER-linux-amd64.tar.gz"
+  if command -v curl >/dev/null 2>&1; then curl -fL --retry 3 "$url" -o "$tmp/hx.tgz" || { echo "cannot download $url"; exit 1; }
+  elif command -v wget >/dev/null 2>&1; then wget -qO "$tmp/hx.tgz" "$url" || { echo "cannot download $url"; exit 1; }
+  else echo "need curl or wget to fetch $url"; exit 1; fi
+  tar -xzf "$tmp/hx.tgz" -C "$tmp" || { echo "cannot unpack the download"; exit 1; }
+  cd "$tmp/hexarch-$VER-linux-amd64/container" || { echo "unexpected archive layout"; exit 1; }
+  ok "files ready in $PWD"
+fi
 
 say "Checking this server"
 [ "$(uname -s)" = Linux ] && ok "Linux $(uname -r), $(uname -m)" || bad "Linux is required (this is $(uname -s))"
@@ -70,8 +84,8 @@ if [ "$MEMKB" -ge 3500000 ] 2>/dev/null; then ok "memory $((MEMKB/1024)) MB"; el
 say "Images"
 IMGS=0
 if ls images/*.tar.gz >/dev/null 2>&1; then ok "offline images found: $(ls images/*.tar.gz | wc -l) file(s)"; IMGS=1
-elif [ -f ../go.mod ] && online; then ok "source tree found, image will be built (internet available for base images)"; IMGS=1
-else bad "no images/*.tar.gz and no way to build: copy the offline bundle (make-offline-bundle.sh) to this server"; fi
+elif online; then ok "internet available: the HexArch image will be built from the public source and the other images pulled"; IMGS=1
+else bad "no images/*.tar.gz and no internet: copy the offline bundle (make-offline-bundle.sh) to this server"; fi
 
 say "Archive disks"
 DISKS="${DISKS:-$(grep -s '^HEXARCH_DISKS=' .env | cut -d= -f2)}"; DISKS="${DISKS:-/srv/hexarch/disks}"
@@ -200,7 +214,13 @@ if ls images/*.tar.gz >/dev/null 2>&1; then
   export HEXARCH_IMAGE="$(cat images/IMAGE_NAME)"
   $SUDO --preserve-env=HEXARCH_IMAGE docker compose "${FILES[@]}" up -d --no-build || exit 1
 else
-  $SUDO docker compose "${FILES[@]}" up -d --build || exit 1
+  fix "building the HexArch image from the public source at v$VER (a few minutes, once)"
+  command -v git >/dev/null 2>&1 || { case "$pm" in apt-get) $SUDO apt-get update -y && $SUDO apt-get install -y git;; *) $SUDO $pm install -y git;; esac; }
+  src="$(mktemp -d)/hexarch-src"
+  git clone -q --depth 1 --branch "v$VER" "$REPO" "$src" 2>/dev/null || git clone -q --depth 1 "$REPO" "$src" || { echo "cannot fetch the source from $REPO"; exit 1; }
+  $SUDO docker build -q -f "$src/container/Dockerfile" -t "hexarch:$VER" "$src" || { echo "image build failed"; exit 1; }
+  export HEXARCH_IMAGE="hexarch:$VER"
+  $SUDO --preserve-env=HEXARCH_IMAGE docker compose "${FILES[@]}" up -d --no-build || exit 1
 fi
 [ "$NTPS" = 1 ] && fix "turn the built-in NTP server on in the web page: Network and time"
 host=$(grep '^HEXARCH_PUBLIC_HOST=' .env | cut -d= -f2); port=$(grep '^HEXARCH_HTTPS_PORT=' .env | cut -d= -f2); port="${port:-8443}"

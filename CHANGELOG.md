@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.22.2
+One command per machine, with no registry and no prebuilt image.
+- Two-server HA installers (`install-server1.sh`, `install-server2.sh`) now get the HexArch image themselves: an image already on the machine, else the offline bundle, else `HEXARCH_IMAGE_URL` (a `docker save` tarball, the path a published image asset would use), else they clone the public source at the release tag and `docker build` it on that server. The old behaviour - refusing to continue unless someone had built the image elsewhere - is gone, so the HA path is a genuine one-paste install per node.
+- `container/hexarch-setup.sh` works as a standalone download: it fetches the release files itself when the compose files are not next to it, and builds the HexArch image from the public source when there is no offline bundle. `curl -fsSL .../container/hexarch-setup.sh -o /tmp/hx.sh && sudo bash /tmp/hx.sh` is the whole single-server Docker install.
+- README rewritten: one-paste commands for the four install paths (Linux single server, Docker single server, two-server HA, Windows), with an honest status line. Fixed the tarball name/folder name version mismatch that would have broken the copy-paste.
+- Tested: `bash -n` on every changed script; the image-acquisition ladder driven through all three branches with a recording Docker shim (image already present / `HEXARCH_IMAGE_URL` download + load / clone + build, including the tag-not-found fallback to the default branch); the real `hexarch-setup.sh` piped through stdin, which downloaded and unpacked the actual v1.22.1 release, found the compose files and ran its pre-flight checks. Not tested: `docker build`, `docker load` and `docker run` themselves - the build sandbox has no Docker daemon - so the image path is verified as far as command sequencing, download and error handling, not as a built image.
+
 ## 1.22.1
 Laptop-kit hotfix before the first real run: the health checks in install-laptop1/2.ps1 used Invoke-RestMethod -SkipCertificateCheck, which does not exist in the stock Windows PowerShell 5.1 (both scripts would have failed at the final step); switched to the same certificate-callback pattern as ha-check.ps1. install-laptop2.ps1 also read the PostgreSQL data directory before setting the superuser password, which would have hung psql on a password prompt; the password is now set first, with a clear error if it is wrong.
 

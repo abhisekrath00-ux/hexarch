@@ -44,14 +44,33 @@ systemctl enable --now docker
 docker compose version >/dev/null
 
 say "Images"
-if ls /opt/hexarch-offline/images/*.tar >/dev/null 2>&1; then
-  for t in /opt/hexarch-offline/images/*.tar; do docker load -i "$t"; done
+VER="${HEXARCH_VERSION:-1.22.2}"
+REPO="${HEXARCH_REPO:-https://github.com/abhisekrath00-ux/hexarch}"
+have_hexarch(){ docker images --format '{{.Repository}}:{{.Tag}}' | grep -q '^hexarch:'; }
+load_image_tar(){ case "$1" in *.gz) gunzip -c "$1" | docker load;; *) docker load -i "$1";; esac; }
+if ls /opt/hexarch-offline/images/*.tar* >/dev/null 2>&1; then
+  for t in /opt/hexarch-offline/images/*.tar*; do load_image_tar "$t"; done
 else
   docker pull postgres:16-alpine
   docker pull opensearchproject/opensearch:2.17.1
   docker pull cturra/chrony:latest
-  docker images | grep -q '^hexarch' || { echo "no hexarch image found: run container/make-offline-bundle.sh on a build machine and copy /opt/hexarch-offline here"; exit 1; }
+  if ! have_hexarch; then
+    if [ -n "${HEXARCH_IMAGE_URL:-}" ]; then
+      echo "downloading the HexArch image: $HEXARCH_IMAGE_URL"
+      curl -fL --retry 3 "$HEXARCH_IMAGE_URL" -o /tmp/hexarch-image.tar || { echo "image download failed: $HEXARCH_IMAGE_URL"; exit 1; }
+      load_image_tar /tmp/hexarch-image.tar
+    else
+      echo "building the HexArch image on this server from the public source at v$VER (a few minutes, once)"
+      command -v git >/dev/null 2>&1 || { apt-get update -qq && apt-get install -y git; }
+      rm -rf /tmp/hexarch-src
+      git clone -q --depth 1 --branch "v$VER" "$REPO" /tmp/hexarch-src || git clone -q --depth 1 "$REPO" /tmp/hexarch-src \
+        || { echo "cannot fetch the source from $REPO"; exit 1; }
+      docker build -q -f /tmp/hexarch-src/container/Dockerfile -t "hexarch:$VER" /tmp/hexarch-src \
+        || { echo "image build failed (see the output above)"; exit 1; }
+    fi
+  fi
 fi
+have_hexarch || { echo "no hexarch image available: set HEXARCH_IMAGE_URL to a docker-save tarball, or copy the offline bundle to /opt/hexarch-offline"; exit 1; }
 HEXARCH_IMAGE="$(docker images --format '{{.Repository}}:{{.Tag}}' | grep '^hexarch:' | sort -V | tail -1)"
 
 say "Layout"

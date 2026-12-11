@@ -1,6 +1,9 @@
 # Production maturity matrix ("Level 3")
 
-Honest status per area as of v1.22.0. "Tested" means an automated test or a recorded run in the build sandbox. Nothing here has run on real Seagate hardware, a real Windows PC, or real multi-node VMs. **Do not treat the product as production-ready until the open items below are closed on real hardware.**
+Honest status per area as of v1.22.2.
+
+## Install paths (v1.22.2)
+Tested in the build sandbox: the single-server Linux install from the published tarball (downloaded, installed, started, `/api/v1/health` returned ok with the release version); `hexarch-setup.sh` fetched over HTTP and run from stdin, which downloads and unpacks the release itself and runs its pre-flight checks; the image-acquisition ladder of all three HA/container scripts in its three branches (local image, `HEXARCH_IMAGE_URL` download plus `docker load`, clone plus `docker build`) driven through a recording Docker shim, including the missing-tag fallback. Not tested: `docker build`, `docker load`, `docker run` and `docker compose up` against a real daemon (none exists in the sandbox), the two-server installers on real Debian 12 machines, and the interactive prompts in a real terminal. "Tested" means an automated test or a recorded run in the build sandbox. Nothing here has run on real Seagate hardware, a real Windows PC, or real multi-node VMs. **Do not treat the product as production-ready until the open items below are closed on real hardware.**
 
 | Area | State | Evidence | Open |
 |---|---|---|---|

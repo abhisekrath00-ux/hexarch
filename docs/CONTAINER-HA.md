@@ -44,9 +44,28 @@ run on real servers, a real JBOD, or real Docker hosts yet.
 ## Install: one command per server
 
 Two scripts, one per server, each a single command on a fresh Debian 12 machine.
-They install Docker (from the offline bundle first, apt as a fallback), load the
+They install Docker (from the offline bundle first, apt as a fallback), get the
 images, create the config, and start the stack. Both prompt for anything missing,
 or take everything from environment variables for a non-interactive run.
+
+Getting the HexArch image needs no registry, no prebuilt download and no extra
+account. In this order, the script uses:
+
+1. an image already present on the machine (`docker images | grep '^hexarch:'`);
+2. the offline bundle in `/opt/hexarch-offline/images/` when it is there;
+3. `HEXARCH_IMAGE_URL` if you set it, pointing at a `docker save` tarball
+   (`.tar` or `.tar.gz`) - this is how a published image asset would be used;
+4. otherwise it clones the public source at the release tag
+   (`HEXARCH_REPO`, default `https://github.com/abhisekrath00-ux/hexarch`,
+   ref `HEXARCH_SRC_REF`/`v$HEXARCH_VERSION`) and runs `docker build` on this
+   server. That takes a few minutes, once, and needs internet for the base images.
+
+Both scripts can be fetched and run in one paste:
+
+    curl -fsSL -o /tmp/hx1.sh https://raw.githubusercontent.com/abhisekrath00-ux/hexarch/v1.22.2/packaging/ha/install-server1.sh && sudo bash /tmp/hx1.sh
+
+They are fetched to a file first because the prompts need a terminal. With all the
+environment variables set, `curl ... | sudo bash` works too.
 
 Server 1 (primary):
 
@@ -76,7 +95,8 @@ as a hot standby. The admin password is the one set on server 1; it arrives thro
 replication.
 
 Offline-capable: point the scripts at the HexArch offline bundle on a USB stick and
-no internet is needed (see docs/CONTAINERS.md for building the bundle).
+no internet is needed (see docs/CONTAINERS.md for building the bundle). Without the
+bundle, the server needs internet once, to build the image from the public source.
 
 After both are up:
 

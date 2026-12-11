@@ -16,16 +16,42 @@ Made with ❤️ by Hexmon Technology.
 - **Search.** Full text and fuzzy names, facets (type, project, tag, date, device, size), duplicates, trash and versions.
 - **Audit.** Hash-chained log of every action; the chain can be verified from the UI and CLI.
 
-## Install (Linux, including a Proxmox VM)
+## Install
+
+Every path below is one paste. Prompts need a terminal, so the scripts are fetched to a file first and then run (that is also the only difference from a plain `curl | bash`).
+
+**Single server, Linux (Debian, Ubuntu, a Proxmox VM guest), PostgreSQL catalog installed for you:**
 
 ```bash
-tar xzf hexarch-1.22.1-linux-amd64.tar.gz && cd hexarch-1.21.1-linux-amd64
-sudo ./install.sh
+curl -fsSL -o /tmp/hx.tgz https://github.com/abhisekrath00-ux/hexarch/releases/download/v1.22.2/hexarch-1.22.2-linux-amd64.tar.gz \
+ && tar xzf /tmp/hx.tgz -C /tmp && sudo bash /tmp/hexarch-1.22.2-linux-amd64/install.sh
 ```
 
-The installer installs PostgreSQL for the catalog (or uses `--database-url`), asks for the server name and where the archive disks are mounted, installs a systemd service, and prints the web address. Open it and create the administrator. Windows: run `install.ps1` in an elevated PowerShell.
+**Single server with Docker (the container path):**
 
-**Containers:** `container/install-container.sh` starts HexArch and PostgreSQL with Docker Compose; `container/make-offline-bundle.sh` builds a bundle for an air-gapped site. See [docs/CONTAINERS.md](docs/CONTAINERS.md).
+```bash
+curl -fsSL -o /tmp/hx-setup.sh https://raw.githubusercontent.com/abhisekrath00-ux/hexarch/v1.22.2/container/hexarch-setup.sh \
+ && sudo bash /tmp/hx-setup.sh
+```
+
+It fetches the release files itself, installs Docker and the Compose plugin if they are missing, builds the HexArch image from the public source at the release tag (or loads `images/*.tar.gz` on an air-gapped site), sets the static address and starts the stack.
+
+**Two servers with high availability, one command per server:**
+
+```bash
+# on server 1 (primary)
+curl -fsSL -o /tmp/hx1.sh https://raw.githubusercontent.com/abhisekrath00-ux/hexarch/v1.22.2/packaging/ha/install-server1.sh && sudo bash /tmp/hx1.sh
+# on server 2 (standby), after server 1 prints its three secrets
+curl -fsSL -o /tmp/hx2.sh https://raw.githubusercontent.com/abhisekrath00-ux/hexarch/v1.22.2/packaging/ha/install-server2.sh && sudo bash /tmp/hx2.sh
+```
+
+They ask for the IPs, the floating address and the passwords. No image registry, no prebuilt download and no extra account: the HexArch image is built on the server from the public source at the release tag, unless you point `HEXARCH_IMAGE_URL` at a `docker save` tarball or drop the offline bundle in `/opt/hexarch-offline`. Unattended: set `MY_IP`, `PEER_IP`, `VIP_CIDR`, `VIP_IFACE`, `HEXARCH_ADMIN_PASS`, `HEXARCH_REPL_PASS`, `HEXARCH_DB_PASS`, `HEXARCH_PEER_TOKEN` first.
+
+**Windows:** unpack the Windows zip and run `install.ps1` in an elevated PowerShell (it asks for the catalog, the disks and the release-key passphrase). Two-laptop HA test rig: `windows-laptop-kit\install-laptop1.ps1` then `install-laptop2.ps1` (docs/windows/LAPTOP-HA.md).
+
+**Air-gapped:** `container/make-offline-bundle.sh --with-docker` on a connected machine, copy the result to the site. See [docs/CONTAINERS.md](docs/CONTAINERS.md).
+
+Status, stated plainly: the single-server Linux and Docker paths were run end to end in the build sandbox; the two-server path passed a full two-machine simulation (docs/TEST-CASES-CONTAINER-HA.md); the Windows paths are untested until they run on real Windows machines. Real hardware items are listed in [docs/MATURITY.md](docs/MATURITY.md).
 
 Try it without any hardware: `./hexarch lab` then open http://127.0.0.1:8080 (login `admin` / `Lab-Passw0rd!2026`).
 
