@@ -4,8 +4,8 @@
 #   --with-docker  also download static Docker Engine + Compose plugin, so the site server needs nothing installed
 # On the air-gapped server:  tar xf hexarch-offline-<ver>.tar && cd hexarch-offline && sudo ./hexarch-setup.sh
 set -euo pipefail
-VER="${1:-1.22.2}"; WITH_DOCKER=0; [ "${2:-}" = "--with-docker" ] || [ "${1:-}" = "--with-docker" ] && WITH_DOCKER=1
-[ "${1:-}" = "--with-docker" ] && VER="1.22.2"
+VER="${1:-1.22.3}"; WITH_DOCKER=0; [ "${2:-}" = "--with-docker" ] || [ "${1:-}" = "--with-docker" ] && WITH_DOCKER=1
+[ "${1:-}" = "--with-docker" ] && VER="1.22.3"
 cd "$(dirname "$0")"
 OUT="hexarch-offline"
 rm -rf "$OUT"; mkdir -p "$OUT/images"

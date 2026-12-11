@@ -23,14 +23,14 @@ Every path below is one paste. Prompts need a terminal, so the scripts are fetch
 **Single server, Linux (Debian, Ubuntu, a Proxmox VM guest), PostgreSQL catalog installed for you:**
 
 ```bash
-curl -fsSL -o /tmp/hx.tgz https://github.com/abhisekrath00-ux/hexarch/releases/download/v1.22.2/hexarch-1.22.2-linux-amd64.tar.gz \
- && tar xzf /tmp/hx.tgz -C /tmp && sudo bash /tmp/hexarch-1.22.2-linux-amd64/install.sh
+curl -fsSL -o /tmp/hx.tgz https://github.com/abhisekrath00-ux/hexarch/releases/download/v1.22.3/hexarch-1.22.3-linux-amd64.tar.gz \
+ && tar xzf /tmp/hx.tgz -C /tmp && sudo bash /tmp/hexarch-1.22.3-linux-amd64/install.sh
 ```
 
 **Single server with Docker (the container path):**
 
 ```bash
-curl -fsSL -o /tmp/hx-setup.sh https://raw.githubusercontent.com/abhisekrath00-ux/hexarch/v1.22.2/container/hexarch-setup.sh \
+curl -fsSL -o /tmp/hx-setup.sh https://raw.githubusercontent.com/abhisekrath00-ux/hexarch/v1.22.3/container/hexarch-setup.sh \
  && sudo bash /tmp/hx-setup.sh
 ```
 
@@ -40,9 +40,9 @@ It fetches the release files itself, installs Docker and the Compose plugin if t
 
 ```bash
 # on server 1 (primary)
-curl -fsSL -o /tmp/hx1.sh https://raw.githubusercontent.com/abhisekrath00-ux/hexarch/v1.22.2/packaging/ha/install-server1.sh && sudo bash /tmp/hx1.sh
+curl -fsSL -o /tmp/hx1.sh https://raw.githubusercontent.com/abhisekrath00-ux/hexarch/v1.22.3/packaging/ha/install-server1.sh && sudo bash /tmp/hx1.sh
 # on server 2 (standby), after server 1 prints its three secrets
-curl -fsSL -o /tmp/hx2.sh https://raw.githubusercontent.com/abhisekrath00-ux/hexarch/v1.22.2/packaging/ha/install-server2.sh && sudo bash /tmp/hx2.sh
+curl -fsSL -o /tmp/hx2.sh https://raw.githubusercontent.com/abhisekrath00-ux/hexarch/v1.22.3/packaging/ha/install-server2.sh && sudo bash /tmp/hx2.sh
 ```
 
 They ask for the IPs, the floating address and the passwords. No image registry, no prebuilt download and no extra account: the HexArch image is built on the server from the public source at the release tag, unless you point `HEXARCH_IMAGE_URL` at a `docker save` tarball or drop the offline bundle in `/opt/hexarch-offline`. Unattended: set `MY_IP`, `PEER_IP`, `VIP_CIDR`, `VIP_IFACE`, `HEXARCH_ADMIN_PASS`, `HEXARCH_REPL_PASS`, `HEXARCH_DB_PASS`, `HEXARCH_PEER_TOKEN` first.

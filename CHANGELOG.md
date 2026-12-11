@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.22.3
+- The native Linux installer (`install.sh`) now generates the release signing key on the server during install, the same way the Windows installer and the HA installer already did: the owner only chooses the passphrase, the private key never leaves the machine. Unattended runs set `HEXSIGN_PASSPHRASE`; with no terminal it is skipped with the exact command to run later.
+- Linux tarballs now ship `hexsign` and `keys/release.pub` (previously Windows only), so a Linux owner can sign a release or a test report, and verify a download, on the server itself.
+- `container/hexarch-setup.sh` honours `HEXARCH_IMAGE_URL` (a `docker save` tarball) the same way the two HA installers do, so all three install paths accept a prebuilt image when one exists.
+- Tested: the native installer runs end to end from the published v1.22.2 tarball (install, start, `/api/v1/health` ok, `needs_setup` true); `bash -n` on every changed script; the keygen path through the CLI (`release-keygen` -> `hexsign sign` -> `hexsign verify`). Not tested: the new interactive passphrase prompt in a real terminal.
+
 ## 1.22.2
 - Development release-signing key regenerated on 11 Dec 2026 (the previous development key was lost with the build sandbox). `keys/release.pub` now carries the new development key, so releases from v1.22.2 verify against it; releases up to v1.22.1 verify against the earlier development key. Neither is the production key: that one is generated on the owner's device at install time (docs/RELEASE-KEY.md).
 One command per machine, with no registry and no prebuilt image.

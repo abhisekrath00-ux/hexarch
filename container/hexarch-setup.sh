@@ -36,7 +36,7 @@ ask() { # ask "question" default
   read -r -p "$1 [$2]: " a; echo "${a:-$2}"
 }
 
-VER="${HEXARCH_VERSION:-1.22.2}"
+VER="${HEXARCH_VERSION:-1.22.3}"
 REPO="${HEXARCH_REPO:-https://github.com/abhisekrath00-ux/hexarch}"
 if [ ! -f docker-compose.yml ]; then
   say "Fetching the HexArch $VER files"
@@ -212,6 +212,14 @@ say "Starting HexArch"
 if ls images/*.tar.gz >/dev/null 2>&1; then
   for f in images/*.tar.gz; do fix "loading $f"; gunzip -c "$f" | $SUDO docker load >/dev/null; done
   export HEXARCH_IMAGE="$(cat images/IMAGE_NAME)"
+  $SUDO --preserve-env=HEXARCH_IMAGE docker compose "${FILES[@]}" up -d --no-build || exit 1
+elif [ -n "${HEXARCH_IMAGE_URL:-}" ]; then
+  fix "downloading the HexArch image from HEXARCH_IMAGE_URL"
+  img="$(mktemp)"
+  if command -v curl >/dev/null 2>&1; then curl -fL --retry 3 "$HEXARCH_IMAGE_URL" -o "$img" || exit 1; else wget -qO "$img" "$HEXARCH_IMAGE_URL" || exit 1; fi
+  case "$HEXARCH_IMAGE_URL" in *.gz) gunzip -c "$img" | $SUDO docker load;; *) $SUDO docker load -i "$img";; esac
+  export HEXARCH_IMAGE="$($SUDO docker images --format '{{.Repository}}:{{.Tag}}' | grep '^hexarch:' | sort -V | tail -1)"
+  [ -n "$HEXARCH_IMAGE" ] || { echo "the downloaded file did not contain a hexarch image"; exit 1; }
   $SUDO --preserve-env=HEXARCH_IMAGE docker compose "${FILES[@]}" up -d --no-build || exit 1
 else
   fix "building the HexArch image from the public source at v$VER (a few minutes, once)"

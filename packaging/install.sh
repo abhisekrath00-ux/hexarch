@@ -120,6 +120,21 @@ UNIT
   if [ "$START" -eq 1 ]; then step "starting HexArch" bash -c "systemctl enable --now hexarch && sleep 2 && systemctl is-active hexarch"; fi
 else say "systemd not used: start with  hexarch serve --config $CONF/config.json"; fi
 
+# Release signing key, generated on THIS server (docs/RELEASE-KEY.md). The private
+# key never leaves the machine; the owner only chooses the passphrase.
+if [ ! -f "$DATA/release.key" ]; then
+  if [ -n "${HEXSIGN_PASSPHRASE:-}" ]; then
+    "$BIN" release-keygen -out "$DATA/release.key" -pub "$DATA/release.pub" >/dev/null && \
+      printf '  [ok] release key generated at %s/release.key (back it up offline)\n' "$DATA"
+  elif [ -t 0 ]; then
+    printf '\n  Release signing key: generated on this server. Choose a passphrase (12+ characters).\n'
+    "$BIN" release-keygen -out "$DATA/release.key" -pub "$DATA/release.pub" || \
+      printf '  release key skipped (run it later: %s release-keygen -out %s/release.key -pub %s/release.pub)\n' "$BIN" "$DATA" "$DATA"
+  else
+    printf '  release key skipped (no terminal). Later: %s release-keygen -out %s/release.key -pub %s/release.pub\n' "$BIN" "$DATA" "$DATA"
+  fi
+fi
+
 printf '\n  %sHexArch is installed.%s\n\n' "$CG$CB" "$C0"
 printf '  Open   %shttps://%s:8443%s  and create the administrator (first run).\n' "$CC" "$HOST" "$C0"
 printf '  Trust  copy %s/var/lib/hexarch/tls/ca.crt to your PCs to remove the browser warning.\n' "$ROOT"
