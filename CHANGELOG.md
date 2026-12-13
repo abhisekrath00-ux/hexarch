@@ -1,6 +1,7 @@
 # Changelog
 
 ## 1.22.4
+- Development release-signing key regenerated again on 13 Dec 2026 (the build sandbox was rebuilt overnight and its key store is not persistent). `keys/release.pub` carries the current development key, so v1.22.4 verifies against the key shipped inside its own archives. The production key is unaffected: it is generated on the owner's device at install and never leaves it.
 - New test harness `tests/ha/failover-under-load.sh`: several writers upload continuously while the active node hands over, then every acknowledged file is downloaded again and compared byte for byte. Runs against any real pair (`-a`, `-b`, `HEXARCH_PASS`, optional `-vip`, `-switchover`), so the same test can be run on the two laptops or the two servers. Exit status is 0 only when nothing was lost or corrupted.
 - Recorded the multi-node results of the 13 Dec run in docs/TEST-CASES-CONTAINER-HA.md: real PostgreSQL streaming replication, planned failover in 206 ms, `verify-ha -switchover` 19 pass / 0 fail / 1 skip, 32/32 files intact across a switchover under load, unplanned failure recovered with a confirmed takeover, standalone node clean.
 - Tested: the harness itself, against a live two-node rig (12/12 files byte-identical, PASS). Not tested: any real hypervisor or real hardware; the sandbox has no KVM, so the nodes are isolated processes on one kernel.
