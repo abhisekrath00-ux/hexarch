@@ -77,3 +77,27 @@ the offline bundle (C2), and any soak.
 - The HA page screenshot after the wizard (C6) and after failback (C11).
 - Timings for C8 and C11 (release-to-VIP-back), for the RTO/RPO table in CONTAINER-HA.md.
 - `hexarch verify-audit` output after C8, C11 and C15.
+
+## Multi-node results (v1.22.3, 13 Dec 2026)
+
+Run in the build sandbox on three isolated nodes: two nodes with real PostgreSQL 16
+streaming replication (primary + hot standby, separate catalogs, separate data
+directories, separate loopback addresses) and one standalone node with the embedded
+catalog. No qemu/KVM exists in that sandbox, so these are isolated nodes on one
+kernel, not virtual machines; the honest gap is a real hypervisor or real hardware.
+
+| What | Result |
+|---|---|
+| Two-node replication: write, catalog lag, standby sign-in | PASS - file written in 49 ms, visible in the standby catalog after 20 ms, standby sign-in ok |
+| Planned failover (release + promote + mount + takeover) | PASS - 51 ms + 155 ms = 206 ms total, mount hook ran, file byte-identical on the new node, audit chain intact |
+| Rejoin of the old active, then one-click failback | PASS - rejoined as replica in 1.44 s, failback 197 ms, file written on the other node present afterwards |
+| `hexarch verify-ha -switchover` | 19 pass, 0 fail, 1 skip (VIP: none configured in this rig) |
+| Failover under load (`tests/ha/failover-under-load.sh`) | PASS - 4 writers, 32 x 2 MB uploaded while a switchover happened mid-load: 32/32 acknowledged files byte-identical afterwards, 0 problems, audit chains intact on both nodes |
+| Unplanned failure: active node's PostgreSQL killed with immediate stop | PASS - survivor refused writes before confirmation (409), takeover with `confirm: SERVER-OFF` moved epoch 3 to 5, catalog catch-up applied 1 file, marker file byte-identical, all disks ONLINE, audit chain intact |
+| Standalone node, embedded catalog, no peer | PASS - 4 MB upload and download byte-identical, `/ready` 200, audit chain intact |
+| Go test suite (`go test ./...`) | PASS - all packages green |
+
+The unplanned run also raised the expected `standalone.fail` warning: the check
+correctly reported that the disk holds all 35 files but is formatted ext4, which a
+Windows PC cannot read without extra software. The rig uses folders on ext4; a real
+deployment uses NTFS, so the warning is the check doing its job, not a defect.

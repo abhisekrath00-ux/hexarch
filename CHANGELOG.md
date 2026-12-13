@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.22.4
+- New test harness `tests/ha/failover-under-load.sh`: several writers upload continuously while the active node hands over, then every acknowledged file is downloaded again and compared byte for byte. Runs against any real pair (`-a`, `-b`, `HEXARCH_PASS`, optional `-vip`, `-switchover`), so the same test can be run on the two laptops or the two servers. Exit status is 0 only when nothing was lost or corrupted.
+- Recorded the multi-node results of the 13 Dec run in docs/TEST-CASES-CONTAINER-HA.md: real PostgreSQL streaming replication, planned failover in 206 ms, `verify-ha -switchover` 19 pass / 0 fail / 1 skip, 32/32 files intact across a switchover under load, unplanned failure recovered with a confirmed takeover, standalone node clean.
+- Tested: the harness itself, against a live two-node rig (12/12 files byte-identical, PASS). Not tested: any real hypervisor or real hardware; the sandbox has no KVM, so the nodes are isolated processes on one kernel.
+
 ## 1.22.3
 - The native Linux installer (`install.sh`) now generates the release signing key on the server during install, the same way the Windows installer and the HA installer already did: the owner only chooses the passphrase, the private key never leaves the machine. Unattended runs set `HEXSIGN_PASSPHRASE`; with no terminal it is skipped with the exact command to run later.
 - Linux tarballs now ship `hexsign` and `keys/release.pub` (previously Windows only), so a Linux owner can sign a release or a test report, and verify a download, on the server itself.
