@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.22.5
+- The HA test harness now ships inside every release archive as `ha-tests/` (failover-under-load.sh, the two-node scripts and the VIP rig), so it can be run on the two laptops or the two servers straight from the download.
+- `tests/ha/vip-sim/` adds a two-node rig that runs `verify-ha -switchover -vip` with the floating address simulated by an `ip` stand-in plus a TCP proxy. HexArch issues its normal `ip addr add|del|show` commands and the address follows the active node: `verify-ha` now reports 22 pass, 0 fail, 0 skip, with the two VIP checks included. The address is simulated; a real address on a real NIC, gratuitous ARP and the Windows VIP path remain untested.
+- Soak results recorded in docs/TEST-CASES-CONTAINER-HA.md: 2623 files written while a planned switchover fired mid-load (0 failed writes), then a disk pulled out of a triple-copy set. Pulling a disk raises CRITICAL disk.missing, WARNING set.degraded and WARNING write.pending, and with the documented default (`skip_degraded_for_new_writes=true`) new uploads are refused with 507; with that setting off, writes continue on the surviving two copies. Both behaviours are the documented design, and the default is left unchanged.
+- Tested: everything above, in the build sandbox, on v1.22.3 code. Not tested: a real hypervisor, real hardware, a real VIP on a real NIC, and a continuous soak longer than about 25 minutes - the sandbox terminates background work when a run ends, so the load was run in two blocks (12 and 6 minutes) rather than one long one.
+
 ## 1.22.4
 - Development release-signing key regenerated again on 13 Dec 2026 (the build sandbox was rebuilt overnight and its key store is not persistent). `keys/release.pub` carries the current development key, so v1.22.4 verifies against the key shipped inside its own archives. The production key is unaffected: it is generated on the owner's device at install and never leaves it.
 - New test harness `tests/ha/failover-under-load.sh`: several writers upload continuously while the active node hands over, then every acknowledged file is downloaded again and compared byte for byte. Runs against any real pair (`-a`, `-b`, `HEXARCH_PASS`, optional `-vip`, `-switchover`), so the same test can be run on the two laptops or the two servers. Exit status is 0 only when nothing was lost or corrupted.
