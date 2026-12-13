@@ -101,3 +101,23 @@ The unplanned run also raised the expected `standalone.fail` warning: the check
 correctly reported that the disk holds all 35 files but is formatted ext4, which a
 Windows PC cannot read without extra software. The rig uses folders on ext4; a real
 deployment uses NTFS, so the warning is the check doing its job, not a defect.
+
+## Soak and disk-loss results (v1.22.5, 13 Dec 2026)
+
+Two-node rig, real PostgreSQL streaming replication, a triple-copy set (P2) on three disks,
+four writers uploading 256 KB files continuously, `default_profile=P2`.
+
+| Phase | Result |
+|---|---|
+| Load with a planned switchover at minute 8 | 2623 files acknowledged, 0 failed writes; the switchover returned 200 and the writers carried on |
+| Disk pulled out of the triple-copy set (one of three) | Alerts: CRITICAL `disk.missing` D-2026-0002, WARNING `set.degraded` P01, WARNING `write.pending` P01. New uploads then returned 507 "no healthy set with the required protection profile", because `skip_degraded_for_new_writes` defaults to true |
+| Same disk out, `skip_degraded_for_new_writes=false` (documented override) | Writes continued on the two surviving copies: 89 files acknowledged in the first 20 seconds of that phase, 997 acknowledged across the phase, 40 writes failed only during the window before the override was applied |
+| Audit chains | Intact on both nodes throughout (A 147 records, B 2040 records) |
+
+Note on the disk-loss behaviour: refusing new writes on a degraded set is the shipped default,
+not a defect - docs/ARCHITECTURE.md documents it and the setting turns it off. Which default a
+production site should run is a product decision and is left as it is.
+
+Limitation: the sandbox terminates background work when an agent run ends, so the load ran in
+two blocks (12 and 6 minutes) rather than one continuous 30-60 minute soak. A single long soak
+still needs a machine that stays up.
