@@ -36,7 +36,7 @@ ask() { # ask "question" default
   read -r -p "$1 [$2]: " a; echo "${a:-$2}"
 }
 
-VER="${HEXARCH_VERSION:-1.22.5}"
+VER="${HEXARCH_VERSION:-1.22.6}"
 REPO="${HEXARCH_REPO:-https://github.com/abhisekrath00-ux/hexarch}"
 if [ ! -f docker-compose.yml ]; then
   say "Fetching the HexArch $VER files"

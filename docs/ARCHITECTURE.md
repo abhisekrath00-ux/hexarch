@@ -35,7 +35,7 @@ Files in a set have the **same relative path on every member disk**.
 ## Write path (`core.Put`)
 
 1. Resolve policy (project, doctype, extension, tag, endpoint) to profile and encryption.
-2. Pick a healthy set with that profile and enough free space (degraded sets are skipped by default).
+2. Pick a healthy set that protects at least as well as that profile and has enough free space: a three-copy set serves a two-copy request, the closest protection wins when several qualify, and a request no set can meet is refused (degraded sets are skipped by default).
 3. Stream to a temp file on each member in parallel (same goroutine fan-out, chunked), hashing as it goes. When encrypting, each chunk is AES-256-GCM sealed.
 4. fsync, re-read and verify the SHA-256 (setting `verify_after_write`), atomic rename into `Data/`.
 5. Append a manifest line to each disk, then commit the catalog row and copy rows.

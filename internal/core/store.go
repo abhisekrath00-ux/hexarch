@@ -227,6 +227,14 @@ func (c *captureWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// profileSatisfies reports whether a set with profile have protects at least as well as a
+// request that asks for want: a three-copy set (P2) serves a two-copy request (P1), the
+// reverse does not. A request no set can meet still fails with ErrNoSet.
+func profileSatisfies(have, want string) bool {
+	hc, wc := profileCopies[have], profileCopies[want]
+	return hc > 0 && wc > 0 && hc >= wc
+}
+
 // pickSet chooses the set a new file goes to: right profile, healthy, most free space.
 func (a *App) pickSet(profile string, need int64, prefer, project string) (*SetRec, error) {
 	return a.pickSetEx(profile, need, prefer, project, nil)
@@ -255,6 +263,11 @@ func (a *App) pickSetEx(profile string, need int64, prefer, project string, excl
 	// better: more free space wins; sets within 5% free-space of each other are
 	// balanced by fewest bytes already stored in the catalog.
 	better := func(x, y *SetRec) bool {
+		// the closest protection that satisfies the request wins, so a two-copy set is
+		// used for a two-copy request even when a three-copy set has more room
+		if xc, yc := profileCopies[x.Profile], profileCopies[y.Profile]; xc != yc {
+			return xc < yc
+		}
 		d := x.FreeBytes - y.FreeBytes
 		tol := y.FreeBytes / 20
 		if d > tol {
@@ -315,13 +328,13 @@ func (a *App) pickSetEx(profile string, need int64, prefer, project string, excl
 		}
 	}
 	for _, s := range sets {
-		if s.Profile == profile {
+		if profileSatisfies(s.Profile, profile) {
 			consider(s, false)
 		}
 	}
 	if best == nil && !skip {
 		for _, s := range sets {
-			if s.Profile == profile {
+			if profileSatisfies(s.Profile, profile) {
 				consider(s, true)
 			}
 		}
@@ -331,7 +344,7 @@ func (a *App) pickSetEx(profile string, need int64, prefer, project string, excl
 			var most int64
 			room := 0
 			for _, s := range sets {
-				if s.Profile == profile && !excl[s.SetID] && (s.State == "HEALTHY" || s.State == "RESYNC") {
+				if profileSatisfies(s.Profile, profile) && !excl[s.SetID] && (s.State == "HEALTHY" || s.State == "RESYNC") {
 					room++
 					if s.FreeBytes > most {
 						most = s.FreeBytes
@@ -376,7 +389,7 @@ func (a *App) fullSets(profile string, need int64, chosen string) []*SetRec {
 		return nil
 	}
 	for _, s := range a.ListSets() {
-		if s.Profile == profile && s.SetID != chosen && (s.State == "HEALTHY" || s.State == "RESYNC") && s.FreeBytes < need+(1<<20) {
+		if profileSatisfies(s.Profile, profile) && s.SetID != chosen && (s.State == "HEALTHY" || s.State == "RESYNC") && s.FreeBytes < need+(1<<20) {
 			out = append(out, s)
 		}
 	}
