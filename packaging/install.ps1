@@ -38,7 +38,11 @@ if (-not (Test-Path $cfgPath)) {
   $cfg = [ordered]@{ node_id = $env:COMPUTERNAME; role = "active"; data_dir = "$data\data"; listen = ":8443"; public_host = $HostName; disk_globs = $globs }
   if ($AllowFolders) { $cfg.allow_non_mountpoint = $true }
   if ($DatabaseUrl) { $cfg.database_url = $DatabaseUrl } else { $cfg.database = "sqlite" }
-  $cfg | ConvertTo-Json | Set-Content -Encoding UTF8 $cfgPath; Ok "wrote $cfgPath"
+  # UTF-8 WITHOUT a byte-order mark: Windows PowerShell 5.1 adds one with -Encoding UTF8,
+  # and a BOM in front of the JSON stops the service from starting.
+  $json = $cfg | ConvertTo-Json
+  [IO.File]::WriteAllText($cfgPath, $json, (New-Object System.Text.UTF8Encoding($false)))
+  Ok "wrote $cfgPath"
 } else { Ok "kept your existing $cfgPath" }
 $svc = Get-Service HexArch -ErrorAction SilentlyContinue
 if ($svc) { Stop-Service HexArch -ErrorAction SilentlyContinue; sc.exe delete HexArch | Out-Null; Start-Sleep 2 }
@@ -46,7 +50,18 @@ New-Service -Name HexArch -DisplayName "HexArch archival storage" -BinaryPathNam
 sc.exe failure HexArch reset= 86400 actions= restart/5000/restart/5000/restart/30000 | Out-Null
 New-NetFirewallRule -DisplayName "HexArch web" -Direction Inbound -Protocol TCP -LocalPort 8443 -Action Allow -ErrorAction SilentlyContinue | Out-Null
 Ok "service registered, firewall port 8443 opened"
-if (-not $NoStart) { Start-Service HexArch; Start-Sleep 2; Ok "service is $((Get-Service HexArch).Status)" }
+if (-not $NoStart) {
+  Start-Service HexArch; Start-Sleep 3
+  $st = (Get-Service HexArch).Status
+  if ($st -ne 'Running') {
+    Write-Host "`n  The HexArch service did not stay running (status: $st)." -ForegroundColor Red
+    Write-Host "  The service log is not captured, so run it once in the foreground to see the error:" -ForegroundColor Yellow
+    Write-Host "    & '$dir\hexarch.exe' serve --config '$cfgPath'" -ForegroundColor Yellow
+    Write-Host "  Fix what it reports, then: Start-Service HexArch`n" -ForegroundColor Yellow
+    throw "HexArch service failed to start"
+  }
+  Ok "service is Running"
+}
 if (-not $NoKeygen -and -not (Test-Path "$data\release.key")) {
   Say "release signing key: generated on THIS machine, the private key never leaves it (docs/RELEASE-KEY.md)"
   $pass = $env:HEXSIGN_PASSPHRASE

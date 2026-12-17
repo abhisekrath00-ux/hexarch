@@ -3,6 +3,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,7 +20,7 @@ import (
 )
 
 // Version is set at build time with -ldflags.
-var Version = "1.22.6"
+var Version = "1.22.7"
 
 var ErrStandby = errors.New("this node is in standby: disks are offline here. Take over first (HA page)")
 var ErrFrozen = errors.New("writes are frozen")
@@ -117,6 +118,9 @@ func LoadConfig(path string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Tolerate a UTF-8 byte-order mark: Windows PowerShell 5.1 writes one with
+	// `Set-Content -Encoding UTF8`, and a hand-edited config may carry one too.
+	b = bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF})
 	var c Config
 	if err := json.Unmarshal(b, &c); err != nil {
 		return nil, fmt.Errorf("config %s: %w", path, err)
