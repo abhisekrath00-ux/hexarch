@@ -31,7 +31,7 @@ if (-not $Yes) {
 $dir = "$env:ProgramFiles\HexArch"; $data = "$env:ProgramData\HexArch"
 New-Item -ItemType Directory -Force $dir, $data | Out-Null
 Copy-Item $exe "$dir\hexarch.exe" -Force; Ok "program copied to $dir"
-$globs = @(); if ($Disks) { $globs = $Disks.Split(",") | ForEach-Object { $_.Trim() } }
+[string[]]$globs = @(); if ($Disks) { $globs = @($Disks.Split(",") | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
 $cfgPath = "$data\config.json"
 if (-not (Test-Path $cfgPath)) {
   if (-not $DatabaseUrl -and -not $Sqlite) { throw "Choose the catalog database: -DatabaseUrl 'postgres://user:pass@host:5432/hexarch' (standard) or -Sqlite (tiny installs only)." }
@@ -44,6 +44,15 @@ if (-not (Test-Path $cfgPath)) {
   [IO.File]::WriteAllText($cfgPath, $json, (New-Object System.Text.UTF8Encoding($false)))
   Ok "wrote $cfgPath"
 } else { Ok "kept your existing $cfgPath" }
+# Validate the config with the program itself before anything is registered: a config that
+# does not load would otherwise produce a service that never starts.
+$cc = & "$dir\hexarch.exe" config-check --config "$cfgPath" 2>&1
+if ($LASTEXITCODE -ne 0) {
+  Write-Host "`n  The configuration failed its own check:" -ForegroundColor Red
+  $cc | ForEach-Object { Write-Host "    $_" -ForegroundColor Red }
+  throw "hexarch config-check failed; fix the [ERROR] line above and run the installer again"
+}
+Ok "configuration checked"
 $svc = Get-Service HexArch -ErrorAction SilentlyContinue
 if ($svc) { Stop-Service HexArch -ErrorAction SilentlyContinue; sc.exe delete HexArch | Out-Null; Start-Sleep 2 }
 New-Service -Name HexArch -DisplayName "HexArch archival storage" -BinaryPathName "`"$dir\hexarch.exe`" serve --config `"$cfgPath`"" -StartupType Automatic | Out-Null

@@ -3,6 +3,8 @@
 package main
 
 import (
+	"io"
+	"log"
 	"os"
 
 	"golang.org/x/sys/windows/svc"
@@ -17,8 +19,15 @@ type winSvc struct{}
 
 func (winSvc) Execute(args []string, r <-chan svc.ChangeRequest, s chan<- svc.Status) (bool, uint32) {
 	s <- svc.Status{State: svc.StartPending}
+	cfg := envOr("HEXARCH_CONFIG", cfgFromArgs())
+	if f := openServiceLog(cfg); f != nil {
+		defer f.Close()
+		log.SetOutput(io.MultiWriter(os.Stderr, f))
+		log.Printf("HexArch service starting, config %s", cfg)
+		defer log.Printf("HexArch service stopped")
+	}
 	done := make(chan struct{})
-	go func() { serve(envOr("HEXARCH_CONFIG", cfgFromArgs())); close(done) }()
+	go func() { serve(cfg); close(done) }()
 	s <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
 	for c := range r {
 		if c.Cmd == svc.Stop || c.Cmd == svc.Shutdown {

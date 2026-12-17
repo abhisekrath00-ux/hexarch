@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.22.8
+- Windows install, second cause found and fixed: with a single `-Disks` value the installer wrote `"disk_globs": "C:\\hx-archive\\bay*"` (a string, because PowerShell hands ConvertTo-Json a scalar for a one-item pipeline) where HexArch requires an array. The config then failed to load and the service could not start. The installer now always writes an array, and the reader's error names the fix when it sees a string there.
+- The installer now runs `hexarch config-check` against the config it just wrote and refuses to register the service when the config does not load, showing the program's own error, instead of reporting success and leaving a service that cannot start.
+- Windows services now write a log: `<config dir>\\logs\\hexarch.log`, rotated to `.1` past 10 MB. A service has no console and the Service Control Manager discards stdout and stderr, so until now a failed start left no trace anywhere.
+- Tested: unit tests for the array/string config cases and the service log (creation, append, rotation), the full Go suite, and a Windows cross-compile of the binary including the new service log wiring. Not tested: the PowerShell installer on a real Windows machine - still none available here - so the installer changes are verified by review and by the config-check path they rely on.
+
 ## 1.22.7
 - Windows install fixed: the installer wrote `config.json` with `Set-Content -Encoding UTF8`, and Windows PowerShell 5.1 (the default on Windows 10/11) writes a UTF-8 byte-order mark with that. The JSON reader rejected it, so the service started and exited within a second with `invalid character 'ï' looking for beginning of value`, the dashboard was unreachable and the installer still reported success. The installer now writes UTF-8 without a mark, and it fails loudly - with the exact command to run the program in the foreground - when the service is not Running three seconds after starting it.
 - The config reader now tolerates a UTF-8 byte-order mark, so a config written by PowerShell, or hand-edited in Notepad, can no longer stop a server from starting.

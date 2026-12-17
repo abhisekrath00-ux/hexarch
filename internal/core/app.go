@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -20,7 +21,7 @@ import (
 )
 
 // Version is set at build time with -ldflags.
-var Version = "1.22.7"
+var Version = "1.22.8"
 
 var ErrStandby = errors.New("this node is in standby: disks are offline here. Take over first (HA page)")
 var ErrFrozen = errors.New("writes are frozen")
@@ -123,7 +124,11 @@ func LoadConfig(path string) (*Config, error) {
 	b = bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF})
 	var c Config
 	if err := json.Unmarshal(b, &c); err != nil {
-		return nil, fmt.Errorf("config %s: %w", path, err)
+		hint := ""
+		if strings.Contains(err.Error(), "disk_globs") {
+			hint = ` (disk_globs must be a JSON array, for example ["C:\\archive\\bay*"]; a single value written as a string does not load)`
+		}
+		return nil, fmt.Errorf("config %s: %w%s", path, err, hint)
 	}
 	c.Defaults()
 	return &c, nil
