@@ -218,6 +218,48 @@ Production-grade pass, milestone 1: supply chain and security assurance.
 ## 1.1.0
 PostgreSQL catalog, containers, FTPS, UI refresh.
 
+## 1.24.0 - observability as a product
+
+Server and storage metrics, dashboards that ship with the release, and an optional log
+pipeline, all offline. The monitoring that already existed (Prometheus, Grafana, an alert
+file) is now a proper profile instead of a corner of the container stack.
+
+Metrics: the exposition went from 15 names to 39. Storage side: per set health, service mode,
+scrub age, files and bytes; per disk free, size, temperature, SMART health, I/O error count and
+power-on hours; pool capacity, used and free; archive bytes. Server side: catalog replica flag,
+jobs by state with the age of the oldest queued job, job errors, alerts by level and state,
+log lines stored per level, ingest endpoints enabled, write and read byte counters, build info.
+Counters end in _total; every family is declared once with a type; label values are escaped.
+
+Dashboards: "HexArch storage" (12 panels), "HexArch server" (11 panels) and "HexArch logs"
+(3 panels) are provisioned alongside the existing overview.
+
+Log pipeline, optional: Loki stores the logs (filesystem, 30 day retention, no object store) and
+Vector ships them from the Docker log stream, with a 1 GB disk buffer for a Loki restart. The
+app can write one JSON object per line (HEXARCH_LOG_JSON=1, set by the log profile) so the
+shipper gets level and message as fields instead of guessing from prose. Logstash was not
+adopted: a JVM service costing 0.6 to 1 GB of memory to move a few hundred lines a second is
+out of proportion on the appliance. Fluent Bit and Promtail were considered and rejected with
+reasons in docs/OBSERVABILITY.md.
+
+Install: `hexarch-setup.sh --monitoring` (Prometheus + Grafana, unchanged) and the new
+`--logs` (adds Loki + Vector, implies --monitoring). Both stay off by default. The offline
+bundle now carries the Loki and Vector images in images/logs.tar.gz.
+
+Sixteen alert rules (was nine): disk SMART failing, disk I/O errors, set not healthy, pool
+almost full, job errors, job queue stuck, and no log lines stored.
+
+Tests: the exposition is parsed the way a scraper parses it (declared families, valid labels,
+numeric values, the names the dashboards use); the JSON log line and the plain default line;
+every dashboard panel and alert rule checked against the metric names read out of
+internal/core/observe.go, so a dashboard that drifts from the code fails the build; the Vector
+config's sections and inputs; the Loki datasource and logs dashboard wiring.
+
+Tested in the sandbox: all of the above, as Go tests. Untested: no Docker daemon exists here,
+so nothing ran against a real Prometheus, Grafana, Loki or Vector: no dashboard was rendered
+in a browser, no alert fired, and the Vector config was not loaded by Vector itself. Image tags
+were confirmed to exist on Docker Hub, not pulled.
+
 ## 1.23.0 - installer hardening sweep
 
 Every install path that writes a config file, a service registration, a firewall rule or a

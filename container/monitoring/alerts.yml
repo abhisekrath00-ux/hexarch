@@ -28,3 +28,24 @@ groups:
       - alert: RestartedRecently
         expr: hexarch_uptime_seconds < 300
         for: 0m
+      - alert: SetNotHealthy
+        expr: hexarch_set_healthy == 0
+        for: 5m
+      - alert: DiskSmartFailing
+        expr: hexarch_disk_smart_ok == 0
+        for: 10m
+      - alert: DiskIOErrors
+        expr: increase(hexarch_disk_errors_total[15m]) > 0
+        for: 0m
+      - alert: PoolAlmostFull
+        expr: hexarch_pool_used_bytes / hexarch_pool_size_bytes > 0.90
+        for: 30m
+      - alert: JobErrors
+        expr: increase(hexarch_job_errors_total[15m]) > 0
+        for: 0m
+      - alert: JobsQueueStuck
+        expr: hexarch_jobs_queued_oldest_seconds > 3600
+        for: 10m
+      - alert: NoLogLinesStored
+        expr: delta(hexarch_log_lines[15m]) == 0
+        for: 15m

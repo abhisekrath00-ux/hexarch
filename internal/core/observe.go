@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -19,14 +20,45 @@ import (
 // ---------- log manager: every log line goes to stderr and into the catalog database ----------
 
 type logWriter struct {
-	a  *App
-	ch chan string
+	a    *App
+	ch   chan string
+	json bool // HEXARCH_LOG_JSON=1: structured lines for a log shipper, see docs/OBSERVABILITY.md
+}
+
+// stripLogPrefix removes the "[hexarch] 2026/12/07 20:23:03 " prefix the standard logger adds,
+// leaving the message the operator cares about.
+func stripLogPrefix(l string) string {
+	msg := l
+	if i := strings.Index(l, "] "); i >= 0 && strings.HasPrefix(l, "[") {
+		msg = l[i+2:]
+		if len(msg) > 20 && msg[4] == '/' {
+			msg = msg[20:]
+		}
+	}
+	return msg
 }
 
 func (w *logWriter) Write(p []byte) (int, error) {
-	os.Stderr.Write(p)
+	line := strings.TrimRight(string(p), "\n")
+	if w.json {
+		// One JSON object per line: the level and the message are fields, so a shipper
+		// (Vector in the optional observability profile) does not have to guess them from text.
+		rec, err := json.Marshal(map[string]string{
+			"ts":      time.Now().UTC().Format(time.RFC3339Nano),
+			"level":   strings.ToLower(logLevel(line)),
+			"service": "hexarch",
+			"msg":     stripLogPrefix(line),
+		})
+		if err == nil {
+			os.Stderr.Write(append(rec, '\n'))
+		} else {
+			os.Stderr.Write(p)
+		}
+	} else {
+		os.Stderr.Write(p)
+	}
 	select {
-	case w.ch <- strings.TrimRight(string(p), "\n"):
+	case w.ch <- line:
 	default: // never block the caller; a dropped line is still on stderr
 	}
 	return len(p), nil
@@ -45,7 +77,7 @@ func logLevel(line string) string {
 
 // startLogStore redirects a.Log into the database and runs the writer and pruner.
 func (a *App) startLogStore() {
-	w := &logWriter{a: a, ch: make(chan string, 4096)}
+	w := &logWriter{a: a, ch: make(chan string, 4096), json: os.Getenv("HEXARCH_LOG_JSON") == "1"}
 	a.Log.SetOutput(w)
 	a.Go(func(ctx context.Context) {
 		t := time.NewTicker(2 * time.Second)
@@ -55,15 +87,7 @@ func (a *App) startLogStore() {
 		var batch []string
 		flush := func() {
 			for _, l := range batch {
-				// strip "[hexarch] 2026/12/07 20:23:03 " prefix
-				msg := l
-				if i := strings.Index(l, "] "); i >= 0 && strings.HasPrefix(l, "[") {
-					msg = l[i+2:]
-					if len(msg) > 20 && msg[4] == '/' {
-						msg = msg[20:]
-					}
-				}
-				a.DB.Exec(`INSERT INTO logs(ts,level,src,msg) VALUES(?,?,?,?)`, now(), logLevel(l), "app", msg)
+				a.DB.Exec(`INSERT INTO logs(ts,level,src,msg) VALUES(?,?,?,?)`, now(), logLevel(l), "app", stripLogPrefix(l))
 			}
 			batch = batch[:0]
 		}
@@ -374,47 +398,206 @@ func (a *App) MetricHistory(k string, hours int) []MetricPoint {
 
 // ---------- Prometheus text exposition ----------
 
+// ---------- Prometheus exposition ----------
+//
+// One place decides every metric name, its type and its help text, so a dashboard or an
+// alert rule has a stable name to reference. Counters end in _total and never go down.
+// Storage metrics are per disk, per set and for the pool as a whole; server metrics cover the
+// service, the catalog, jobs, alerts and the log pipeline.
+type promOut struct {
+	b     bytes.Buffer
+	typed map[string]bool
+}
+
+func (p *promOut) family(name, typ, help string) {
+	if p.typed[name] {
+		return
+	}
+	p.typed[name] = true
+	fmt.Fprintf(&p.b, "# HELP %s %s\n# TYPE %s %s\n", name, help, name, typ)
+}
+func (p *promOut) sample(name string, v float64, labels string) {
+	fmt.Fprintf(&p.b, "%s%s %g\n", name, labels, v)
+}
+func (p *promOut) gauge(name, help string, v float64, labels string) {
+	p.family(name, "gauge", help)
+	p.sample(name, v, labels)
+}
+func (p *promOut) counter(name, help string, v float64, labels string) {
+	p.family(name, "counter", help)
+	p.sample(name, v, labels)
+}
+
 func (a *App) PrometheusText() string {
-	var b bytes.Buffer
-	g := func(name, help string, v float64, labels string) {
-		fmt.Fprintf(&b, "# HELP %s %s\n# TYPE %s gauge\n%s%s %g\n", name, help, name, name, labels, v)
-	}
-	line := func(name string, v float64, labels string) { fmt.Fprintf(&b, "%s%s %g\n", name, labels, v) }
-	g("hexarch_up", "1 when the service answers", 1, "")
-	g("hexarch_uptime_seconds", "Seconds since the service started", time.Since(a.StartedAt).Seconds(), "")
-	var files, users, alertsOpen, jobsRun int
-	a.DB.QueryRow(`SELECT count(*) FROM files WHERE deleted=0 AND is_current=1`).Scan(&files)
+	p := &promOut{typed: map[string]bool{}}
+	p.gauge("hexarch_up", "1 when the service answers", 1, "")
+	p.gauge("hexarch_build_info", "Build information, always 1", 1, fmt.Sprintf(`{version=%q,node=%q}`, Version, a.Cfg.NodeID))
+	p.gauge("hexarch_uptime_seconds", "Seconds since the service started", time.Since(a.StartedAt).Seconds(), "")
+	p.gauge("hexarch_catalog_replica", "1 when this node's catalog is a read-only replica (standby)", boolf(a.DB.Replica), "")
+
+	// ---- the archive: files, sets, disks, pool
+	var files, users int
+	var fileBytes int64
+	a.DB.QueryRow(`SELECT count(*), COALESCE(SUM(plain_size),0) FROM files WHERE deleted=0 AND is_current=1`).Scan(&files, &fileBytes)
 	a.DB.QueryRow(`SELECT count(*) FROM users`).Scan(&users)
-	a.DB.QueryRow(`SELECT count(*) FROM alerts WHERE state='open'`).Scan(&alertsOpen)
-	a.DB.QueryRow(`SELECT count(*) FROM jobs WHERE state='running'`).Scan(&jobsRun)
-	g("hexarch_files", "Current files in the archive", float64(files), "")
-	g("hexarch_users", "User accounts", float64(users), "")
-	g("hexarch_alerts_open", "Open alerts", float64(alertsOpen), "")
-	g("hexarch_jobs_running", "Running jobs", float64(jobsRun), "")
-	fmt.Fprintf(&b, "# TYPE hexarch_disk_state gauge\n# TYPE hexarch_disk_free_bytes gauge\n# TYPE hexarch_disk_size_bytes gauge\n# TYPE hexarch_disk_temp_celsius gauge\n")
-	for _, d := range a.ListDisks(false) {
-		l := fmt.Sprintf(`{disk="%s",bay="%d",state="%s"}`, d.DiskID, d.Bay, d.State)
-		ok := 0.0
-		if d.State == "ONLINE" {
-			ok = 1
-		}
-		line("hexarch_disk_state", ok, l)
-		l2 := fmt.Sprintf(`{disk="%s"}`, d.DiskID)
-		line("hexarch_disk_free_bytes", float64(d.FreeBytes), l2)
-		line("hexarch_disk_size_bytes", float64(d.SizeBytes), l2)
-		line("hexarch_disk_temp_celsius", d.TempC, l2)
+	p.gauge("hexarch_files", "Current files in the archive", float64(files), "")
+	p.gauge("hexarch_files_bytes", "Current plain size of the archive", float64(fileBytes), "")
+
+	type setRow struct {
+		id, profile, state string
+		serviceMode        int
+		lastScrub          int64
 	}
+	if rows, err := a.DB.Query(`SELECT set_id, profile, state, service_mode, COALESCE(last_scrub,0) FROM sets`); err == nil {
+		for rows.Next() {
+			var r setRow
+			if rows.Scan(&r.id, &r.profile, &r.state, &r.serviceMode, &r.lastScrub) != nil {
+				continue
+			}
+			lbl := fmt.Sprintf(`{set=%q,protection=%q}`, r.id, r.profile)
+			p.gauge("hexarch_set_healthy", "1 when the set is HEALTHY and serving reads", boolf(r.state == "HEALTHY"), lbl)
+			p.gauge("hexarch_set_service_mode", "1 when the set is in service mode (rebuild or scrub in progress)", boolf(r.serviceMode == 1), lbl)
+			if r.lastScrub > 0 {
+				p.gauge("hexarch_set_scrub_age_seconds", "Seconds since the last completed scrub of this set", time.Since(time.Unix(r.lastScrub, 0)).Seconds(), lbl)
+			}
+		}
+		rows.Close()
+	}
+	if rows, err := a.DB.Query(`SELECT set_id, count(*), COALESCE(SUM(plain_size),0) FROM files WHERE deleted=0 AND is_current=1 GROUP BY set_id`); err == nil {
+		for rows.Next() {
+			var id string
+			var n int
+			var b int64
+			if rows.Scan(&id, &n, &b) != nil {
+				continue
+			}
+			lbl := fmt.Sprintf(`{set=%q}`, id)
+			p.gauge("hexarch_set_files", "Files whose current copy lives on this set", float64(n), lbl)
+			p.gauge("hexarch_set_bytes", "Plain bytes whose current copy lives on this set", float64(b), lbl)
+		}
+		rows.Close()
+	}
+
+	disks := a.ListDisks(false)
+	online, total := 0, len(disks)
+	var poolSize, poolFree int64
+	p.family("hexarch_disk_state", "gauge", "1 when the disk is ONLINE")
+	p.family("hexarch_disk_free_bytes", "gauge", "Free bytes on the disk")
+	p.family("hexarch_disk_size_bytes", "gauge", "Size of the disk")
+	p.family("hexarch_disk_temp_celsius", "gauge", "Disk temperature in degrees Celsius")
+	p.family("hexarch_disk_errors_total", "counter", "I/O errors the catalog recorded for this disk")
+	p.family("hexarch_disk_power_on_hours", "gauge", "Power-on hours reported by the disk")
+	p.family("hexarch_disk_smart_ok", "gauge", "1 when SMART reports the disk as healthy")
+	for _, d := range disks {
+		if d.State == "ONLINE" {
+			online++
+			poolSize += d.SizeBytes
+			poolFree += d.FreeBytes
+		}
+		p.sample("hexarch_disk_state", boolf(d.State == "ONLINE"), fmt.Sprintf(`{disk=%q,bay="%d",state=%q}`, d.DiskID, d.Bay, d.State))
+		dl := fmt.Sprintf(`{disk=%q}`, d.DiskID)
+		p.sample("hexarch_disk_free_bytes", float64(d.FreeBytes), dl)
+		p.sample("hexarch_disk_size_bytes", float64(d.SizeBytes), dl)
+		p.sample("hexarch_disk_temp_celsius", d.TempC, dl)
+		p.sample("hexarch_disk_errors_total", float64(d.ErrorCount), dl)
+		p.sample("hexarch_disk_power_on_hours", float64(d.PowerOnH), dl)
+		p.sample("hexarch_disk_smart_ok", boolf(strings.EqualFold(d.SmartStatus, "ok") || d.SmartStatus == "PASSED"), dl)
+	}
+	p.gauge("hexarch_disks_total", "Disks the catalog knows about", float64(total), "")
+	p.gauge("hexarch_disks_online", "Disks currently ONLINE", float64(online), "")
+	p.gauge("hexarch_pool_size_bytes", "Raw capacity of the online disks", float64(poolSize), "")
+	p.gauge("hexarch_pool_free_bytes", "Free bytes across the online disks", float64(poolFree), "")
+	p.gauge("hexarch_pool_used_bytes", "Used bytes across the online disks", float64(poolSize-poolFree), "")
+
+	// ---- work: jobs, alerts, throughput
+	p.counter("hexarch_write_bytes_total", "Bytes written to archive disks since start", float64(a.BytesIn.Load()), "")
+	p.counter("hexarch_read_bytes_total", "Bytes read from archive disks since start", float64(a.BytesOut.Load()), "")
+	jobStates := map[string]float64{"queued": 0, "running": 0, "done": 0, "failed": 0, "canceled": 0}
+	if rows, err := a.DB.Query(`SELECT state, count(*) FROM jobs GROUP BY state`); err == nil {
+		for rows.Next() {
+			var st string
+			var n float64
+			if rows.Scan(&st, &n) != nil {
+				continue
+			}
+			jobStates[st] = n
+		}
+		rows.Close()
+	}
+	for _, st := range []string{"queued", "running", "done", "failed", "canceled"} {
+		p.gauge("hexarch_jobs", "Jobs in each state", jobStates[st], fmt.Sprintf(`{state=%q}`, st))
+	}
+	var jobErrors int64
+	var oldestQueued int64
+	a.DB.QueryRow(`SELECT COALESCE(SUM(errors),0) FROM jobs`).Scan(&jobErrors)
+	a.DB.QueryRow(`SELECT COALESCE(MIN(created),0) FROM jobs WHERE state='queued'`).Scan(&oldestQueued)
+	p.counter("hexarch_job_errors_total", "File errors reported by all jobs", float64(jobErrors), "")
+	if oldestQueued > 0 {
+		p.gauge("hexarch_jobs_queued_oldest_seconds", "Age of the oldest queued job", time.Since(time.Unix(oldestQueued, 0)).Seconds(), "")
+	} else {
+		p.gauge("hexarch_jobs_queued_oldest_seconds", "Age of the oldest queued job", 0, "")
+	}
+	var alertsOpen int
+	a.DB.QueryRow(`SELECT count(*) FROM alerts WHERE state='open'`).Scan(&alertsOpen)
+	p.gauge("hexarch_alerts_open", "Open alerts", float64(alertsOpen), "")
+	if rows, err := a.DB.Query(`SELECT level, state, count(*) FROM alerts GROUP BY level, state`); err == nil {
+		for rows.Next() {
+			var lvl, st string
+			var n int
+			if rows.Scan(&lvl, &st, &n) != nil {
+				continue
+			}
+			p.gauge("hexarch_alerts", "Alerts by level and state", float64(n), fmt.Sprintf(`{level=%q,state=%q}`, lvl, st))
+		}
+		rows.Close()
+	}
+
+	// ---- the log pipeline: lines stored per level, so a log source that stops is visible
+	levels := map[string]float64{"INFO": 0, "WARNING": 0, "CRITICAL": 0}
+	if rows, err := a.DB.Query(`SELECT level, count(*) FROM logs GROUP BY level`); err == nil {
+		for rows.Next() {
+			var lvl string
+			var n float64
+			if rows.Scan(&lvl, &n) != nil {
+				continue
+			}
+			levels[lvl] = n
+		}
+		rows.Close()
+	}
+	p.family("hexarch_log_lines", "gauge", "Log lines stored in the catalog, per level")
+	for _, lvl := range []string{"INFO", "WARNING", "CRITICAL"} {
+		p.sample("hexarch_log_lines", levels[lvl], fmt.Sprintf(`{level=%q}`, lvl))
+	}
+
+	// ---- ingest endpoints
+	enabled := 0
+	for _, e := range a.Cfg.Ingest {
+		if e.Enabled {
+			enabled++
+		}
+	}
+	p.gauge("hexarch_ingest_endpoints_enabled", "Ingest endpoints switched on", float64(enabled), "")
+
+	// ---- the host this runs on
 	h := a.HostStats()
-	g("hexarch_host_load1", "Host 1 minute load", h.Load1, "")
-	g("hexarch_host_memory_available_bytes", "Host memory available", float64(h.MemAvailMB)*1048576, "")
-	g("hexarch_host_memory_total_bytes", "Host memory total", float64(h.MemTotalMB)*1048576, "")
-	fmt.Fprintf(&b, "# TYPE hexarch_host_temp_celsius gauge\n")
+	p.gauge("hexarch_users", "User accounts", float64(users), "")
+	p.gauge("hexarch_host_load1", "Host 1 minute load", h.Load1, "")
+	p.gauge("hexarch_host_memory_available_bytes", "Host memory available", float64(h.MemAvailMB)*1048576, "")
+	p.gauge("hexarch_host_memory_total_bytes", "Host memory total", float64(h.MemTotalMB)*1048576, "")
 	for k, v := range h.Temps {
-		line("hexarch_host_temp_celsius", v, fmt.Sprintf(`{sensor=%q}`, k))
+		p.gauge("hexarch_host_temp_celsius", "Host temperature sensors in degrees Celsius", v, fmt.Sprintf(`{sensor=%q}`, k))
 	}
 	ts := a.TimeStatus()
-	g("hexarch_clock_offset_seconds", "Offset of this server clock against the reference (0 when unknown)", ts.OffsetSec, "")
-	return b.String()
+	p.gauge("hexarch_clock_offset_seconds", "Offset of this server clock against the reference (0 when unknown)", ts.OffsetSec, "")
+	return p.b.String()
+}
+
+func boolf(b bool) float64 {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 var _ = io.Discard

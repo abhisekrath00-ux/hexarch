@@ -1,0 +1,82 @@
+{
+ "uid": "hexarch-logs",
+ "title": "HexArch logs",
+ "schemaVersion": 39,
+ "version": 1,
+ "refresh": "1m",
+ "time": {
+  "from": "now-6h",
+  "to": "now"
+ },
+ "panels": [
+  {
+   "id": 1,
+   "type": "timeseries",
+   "title": "Lines per level",
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": "Loki",
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "sum by (level) (count_over_time({service=\"hexarch\"} [5m]))",
+     "legendFormat": "{{level}}",
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "type": "logs",
+   "title": "HexArch log",
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 12,
+    "h": 16
+   },
+   "datasource": "Loki",
+   "options": {
+    "showTime": true,
+    "wrapLogMessage": true,
+    "sortOrder": "Descending"
+   },
+   "targets": [
+    {
+     "expr": "{service=\"hexarch\"} |~ \"$search\"",
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "type": "timeseries",
+   "title": "Warnings and criticals",
+   "gridPos": {
+    "x": 0,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": "Loki",
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "sum(count_over_time({service=\"hexarch\"} | json | level=~\"warning|critical\" [5m]))",
+     "legendFormat": "warn+crit",
+     "refId": "A"
+    }
+   ]
+  }
+ ]
+}

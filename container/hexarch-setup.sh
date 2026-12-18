@@ -4,7 +4,8 @@
 #   sudo ./hexarch-setup.sh                     interactive: checks, asks for the static IP, installs, starts
 #   sudo ./hexarch-setup.sh --check             only report what is missing (changes nothing)
 #   sudo ./hexarch-setup.sh --yes --interface eth0 --ip 10.0.0.20/24 --gateway 10.0.0.1 [--dns 10.0.0.2]
-#   options: --monitoring (Prometheus + Grafana)  --ntp-server (serve time to the LAN)  --disks DIR
+#   options: --monitoring (Prometheus + Grafana)  --logs (Loki + Vector, implies --monitoring)
+#            --ntp-server (serve time to the LAN)  --disks DIR
 #            --keep-ip (do not touch the host network; use the address the server already has)
 #            --stop (stop the stack, data is kept)
 # Works offline: put the Docker packages in ./docker-offline/ and the images in ./images/ (see make-offline-bundle.sh).
@@ -13,7 +14,7 @@ set -uo pipefail
 CHECK=0 YES=0 MON=0 NTPS=0 KEEPIP=0 IFACE="" IPCIDR="" GW="" DNS="" DISKS=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --check) CHECK=1;; --yes|-y) YES=1;; --monitoring) MON=1;; --ntp-server) NTPS=1;; --keep-ip) KEEPIP=1;;
+    --check) CHECK=1;; --yes|-y) YES=1;; --monitoring) MON=1;; --logs) LOGS=1; MON=1;; --ntp-server) NTPS=1;; --keep-ip) KEEPIP=1;;
     --interface) IFACE="$2"; shift;; --ip) IPCIDR="$2"; shift;; --gateway) GW="$2"; shift;; --dns) DNS="$2"; shift;;
     --disks) DISKS="$2"; shift;;
     --stop) docker compose down; exit $?;;
@@ -36,7 +37,7 @@ ask() { # ask "question" default
   read -r -p "$1 [$2]: " a; echo "${a:-$2}"
 }
 
-VER="${HEXARCH_VERSION:-1.23.0}"
+VER="${HEXARCH_VERSION:-1.24.0}"
 REPO="${HEXARCH_REPO:-https://github.com/abhisekrath00-ux/hexarch}"
 if [ ! -f docker-compose.yml ]; then
   say "Fetching the HexArch $VER files"
@@ -199,7 +200,7 @@ setenv() { grep -q "^$1=" .env && sed -i "s|^$1=.*|$1=$2|" .env || echo "$1=$2" 
 [ -z "${BIND_IP:-}" ] && [ -n "${setenv_pending_host:-}" ] && grep -q '^HEXARCH_PUBLIC_HOST=archive.example.local' .env && setenv HEXARCH_PUBLIC_HOST "$setenv_pending_host"
 setenv HEXARCH_DISKS "$DISKS"
 $SUDO mkdir -p "$DISKS"
-FILES=(-f docker-compose.yml); [ "$MON" = 1 ] && FILES+=(-f docker-compose.monitoring.yml)
+FILES=(-f docker-compose.yml); [ "$MON" = 1 ] && FILES+=(-f docker-compose.monitoring.yml); [ "${LOGS:-0}" = 1 ] && FILES+=(-f docker-compose.logs.yml)
 $SUDO test -n "$(grep '^HEXARCH_IMAGE=' .env)" || true
 
 # ---------------- images and start ----------------

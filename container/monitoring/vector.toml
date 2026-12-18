@@ -1,0 +1,54 @@
+# Vector ships HexArch's container log to Loki. It is part of the optional log profile
+# (container/docker-compose.logs.yml) and runs next to the stack: no internet, no account.
+#
+# Why Vector rather than Logstash: Logstash needs a JVM and roughly 0.6 to 1 GB of memory to
+# move a few hundred lines a second, which is out of proportion on an appliance that also runs
+# the archive. Vector is one static binary (about 55 MB image, tens of MB resident), reads the
+# Docker log stream directly, keeps a disk buffer when Loki is down, and its config is a file
+# the site can read. docs/OBSERVABILITY.md has the full comparison.
+data_dir = "/var/lib/vector"
+
+[sources.hexarch_logs]
+type = "docker_logs"
+docker_host = "unix:///var/run/docker.sock"
+# Only the HexArch app container. The compose service name is stable across every install path.
+include_labels."com.docker.compose.service" = "hexarch"
+
+[transforms.parse]
+type = "remap"
+inputs = ["hexarch_logs"]
+# With HEXARCH_LOG_JSON=1 (set in docker-compose.logs.yml) each line is already JSON:
+# {"ts","level","service","msg"}. Older plain lines still pass through as level=info.
+source = '''
+if is_string(.message) {
+  parsed, err = parse_json(.message)
+  if err == null {
+    .level = downcase(string(parsed.level) ?? "info")
+    .app_ts = parsed.ts
+    .message = string(parsed.msg) ?? .message
+    .service = string(parsed.service) ?? "hexarch"
+  } else {
+    .level = "info"
+    .service = "hexarch"
+  }
+}
+.container = string(.container_name) ?? "unknown"
+'''
+
+[sinks.loki]
+type = "loki"
+inputs = ["parse"]
+endpoint = "http://loki:3100"
+encoding.codec = "json"
+labels.service = "{{ service }}"
+labels.level = "{{ level }}"
+labels.container = "{{ container }}"
+
+[sinks.loki.batch]
+max_events = 500
+timeout_secs = 5
+
+[sinks.loki.buffer]
+type = "disk"
+max_size = 1073741824
+when_full = "drop_newest"

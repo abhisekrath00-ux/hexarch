@@ -44,7 +44,7 @@ systemctl enable --now docker
 docker compose version >/dev/null
 
 say "Images"
-VER="${HEXARCH_VERSION:-1.23.0}"
+VER="${HEXARCH_VERSION:-1.24.0}"
 REPO="${HEXARCH_REPO:-https://github.com/abhisekrath00-ux/hexarch}"
 have_hexarch(){ docker images --format '{{.Repository}}:{{.Tag}}' | grep -q '^hexarch:'; }
 load_image_tar(){ case "$1" in *.gz) gunzip -c "$1" | docker load;; *) docker load -i "$1";; esac; }
