@@ -42,6 +42,9 @@ echo "== 3/6 node identity and role =="
 command -v jq >/dev/null || { apt-get update -qq && apt-get install -y -qq jq; }
 tmp=$(mktemp)
 jq --arg n "$NODE" --arg r "$ROLE" '.node_id=$n | .role=$r' "$CONF" > "$tmp" && cat "$tmp" > "$CONF" && rm -f "$tmp"
+HX="hexarch"; command -v hexarch >/dev/null || HX="/usr/local/bin/hexarch"
+# read back what jq wrote before anything depends on it
+"$HX" config-check --config "$CONF" || { echo "[FAIL] $CONF does not load after the node identity edit (lines above); fix it and run again" >&2; exit 1; }
 
 echo "== 4/6 HA settings =="
 HX="hexarch"; command -v hexarch >/dev/null || HX="/usr/local/bin/hexarch"
@@ -68,6 +71,8 @@ fi
 echo "== 6/6 start =="
 if [ "$START" = 1 ] && command -v systemctl >/dev/null; then
   systemctl enable --now hexarch && systemctl --no-pager --full status hexarch | head -3 || true
+  sleep 2
+  "$HX" install-check --config "$CONF" || { echo "[FAIL] install-check reported problems above: this node is NOT ready" >&2; exit 1; }
 else echo "   not started (--no-start): systemctl enable --now hexarch"; fi
 
 cat <<DONE

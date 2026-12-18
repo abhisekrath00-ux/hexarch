@@ -16,6 +16,34 @@ $exe  = Join-Path $root 'hexarch.exe'
 if (-not (Test-Path $exe)) { throw "hexarch.exe not found next to packaging\; run from the unpacked release folder" }
 $conf = 'C:\ProgramData\HexArch\config.json'
 
+# --- one path for every JSON write -------------------------------------------------
+# A byte-order mark (PowerShell 5.1's "Set-Content -Encoding UTF8" adds one), a single value
+# where the program needs an array, an object cut off by ConvertTo-Json's default depth of 2,
+# and a write nobody read back: each of those stopped an install before. Every JSON write
+# below goes through Write-HexArchJson, and every config write is read back by the program
+# itself before anything is reported as done.
+function Write-HexArchJson([string]$Path, $Object) {
+  $json = $Object | ConvertTo-Json -Depth 10
+  $tmp = "$Path.new"
+  [IO.File]::WriteAllText($tmp, $json, (New-Object System.Text.UTF8Encoding($false)))
+  Move-Item -LiteralPath $tmp -Destination $Path -Force
+}
+function Assert-HexArchConfig([string]$Path, [string]$Exe) {
+  if (-not (Test-Path -LiteralPath $Path)) { throw "config file missing: $Path" }
+  $o = & $Exe config-check --config $Path 2>&1
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host "`n  The configuration failed its own check:" -ForegroundColor Red
+    $o | ForEach-Object { Write-Host "    $_" -ForegroundColor Red }
+    throw "config-check failed for $Path; fix the [ERROR] line above and run the installer again"
+  }
+  Write-Host "  [ok] config read back and checked: $Path" -ForegroundColor Green
+}
+function Assert-HexArchInstallCheck([string]$Exe, [string]$Path) {
+  & $Exe install-check --config $Path
+  if ($LASTEXITCODE -ne 0) { throw "install-check reported [FAIL] lines above: this install is NOT ready" }
+}
+
+
 Write-Host "== 1/6 base install ==" -ForegroundColor Cyan
 $args = @('-Yes','-DatabaseUrl',$DatabaseUrl)
 if ($Disks) { $args += @('-Disks',$Disks) }
@@ -30,14 +58,15 @@ if (-not (Test-Path (Join-Path $lib 'ha-disks.csv'))) {
 Number,Mount
 # disk numbers from Get-Disk, one row per shared disk, mount folder per INSTALL-WINDOWS.md:
 # 3,E:\archive\bay01
-"@ | Set-Content (Join-Path $lib 'ha-disks.csv')
+"@ | Set-Content -Path (Join-Path $lib 'ha-disks.csv') -Encoding ASCII
   Write-Host "   wrote $lib\ha-disks.csv - EDIT IT with your real disk numbers" }
 
 Write-Host "== 3/6 node identity ==" -ForegroundColor Cyan
 $j = Get-Content $conf -Raw | ConvertFrom-Json
 $j | Add-Member -Force -NotePropertyName node_id -NotePropertyValue $NodeId
 $j | Add-Member -Force -NotePropertyName role -NotePropertyValue $Role
-$j | ConvertTo-Json -Depth 8 | Set-Content $conf
+Write-HexArchJson -Path $conf -Object $j
+Assert-HexArchConfig -Path $conf -Exe $exe
 
 Write-Host "== 4/6 HA settings ==" -ForegroundColor Cyan
 $env:HEXARCH_CONFIG = $conf
@@ -58,5 +87,7 @@ if ($env:HEXARCH_ADMIN_PASS) { $env:HEXARCH_PASSWORD = $env:HEXARCH_ADMIN_PASS
 else { Write-Host "   HEXARCH_ADMIN_PASS not set: create the admin later with: hexarch.exe user add admin admin" }
 
 Write-Host "== 6/6 start ==" -ForegroundColor Cyan
-if (-not $NoStart) { Restart-Service HexArch; Get-Service HexArch }
+if (-not $NoStart) { Restart-Service HexArch; Get-Service HexArch; Start-Sleep 3
+  Assert-HexArchConfig -Path $conf -Exe $exe
+  Assert-HexArchInstallCheck -Exe $exe -Path $conf }
 Write-Host "Done. Edit C:\ProgramData\HexArch\ha-disks.csv, then run ha-disks.ps1 -Action list to check the map."

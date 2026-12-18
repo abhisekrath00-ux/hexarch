@@ -217,3 +217,64 @@ Production-grade pass, milestone 1: supply chain and security assurance.
 
 ## 1.1.0
 PostgreSQL catalog, containers, FTPS, UI refresh.
+
+## 1.23.0 - installer hardening sweep
+
+Every install path that writes a config file, a service registration, a firewall rule or a
+service unit now proves what it wrote before it reports success, and a test fails the build
+when a new write appears without a matching read-back.
+
+Found and fixed (same class, all paths, not one instance):
+
+- Linux `install.sh` built its config with an unescaped here-document: a `--host` value
+  containing `"` or `\` produced a config file that could not be parsed, and the installer
+  printed "wrote /etc/hexarch/config.json" anyway. Reproduced on the published v1.22.8
+  script: `--host 'weird"name\path'` wrote a file that fails with
+  `invalid character 'n' after object key:value pair`. Values are now JSON-escaped and the
+  file is read back by `hexarch config-check` before anything is started.
+- Linux `--disks 'a/*,b/*'` wrote one glob containing a comma instead of two globs. It is
+  now always a JSON array, one element per comma-separated glob.
+- `packaging/ha/install-server1.sh`, `install-server2.sh`: the same unescaped here-document
+  for `peer_token`, VIP and peer values, and no read-back at all. Escaped, syntax-checked,
+  and the app container now runs `hexarch config-check` on the mounted config before the
+  script continues.
+- `packaging/multivm/install-ha-node.sh`: the jq edit of the node identity was never
+  validated. It is now checked with `config-check`, and the node runs `install-check`.
+- Windows `install-laptop1.ps1`, `install-laptop2.ps1`, `install-ha-node.ps1`: config and
+  `laptop-share.json` were written with `ConvertTo-Json | Set-Content`, which writes ANSI on
+  PowerShell 5.1 (mangling any non-ASCII value) and was never read back. All JSON writes now
+  go through one helper: UTF-8 without BOM, `-Depth 10`, atomic replace, then `config-check`.
+- Windows `install.ps1`: the config write used ConvertTo-Json's default depth of 2 (a nested
+  `node_settings` object would have been flattened into a string); the firewall rule was
+  created with `-ErrorAction SilentlyContinue` and reported as opened without ever being
+  read back; a re-install could race the old service's deletion. All three fixed: depth 10,
+  the rule is read back (port, direction, enabled) and the install fails if it is not right,
+  and the installer waits for the old service to disappear.
+- Windows `install-laptop1.ps1` appended to `pg_hba.conf` without checking the file ended
+  with a newline (a joined last line breaks the file) and without reading the lines back.
+- The Windows start-failure message still said the service log is not captured; it now
+  points at `%ProgramData%\HexArch\logs\hexarch.log`.
+
+New: `hexarch install-check`, the operator self-check. No login, no network: it reads the
+config file (including a byte-order mark), validates it, writes and removes a file in the
+data directory, loads the TLS pair and reports its expiry, checks the catalog endpoint is
+reachable, dials the listen address, asks the service manager, checks the release key, the
+log directory and whether the disk globs match anything. Exit code 2 if any check fails, so
+it can be used in a script. `install-check` and `verify-install` are complementary: the
+first is local and credential-free, the second is end-to-end with an administrator login.
+
+New test: `tests/installer/lint_test.go` walks every `.sh` and `.ps1` under `packaging/` and
+`container/` and fails when a config write has no read-back, when `ConvertTo-Json` has no
+`-Depth`, when JSON goes through `Set-Content`, when `-Encoding UTF8` appears (BOM on
+PowerShell 5.1), when a service or firewall rule is created without being read back, when
+`disk_globs` is written as a string, or when a compose/unit start has no readiness check.
+A second test proves the rules still catch known-bad lines, so the lint cannot go quiet.
+
+Note: the development signing key was regenerated for this release (the build sandbox does not keep it between runs); production keys are generated on the device at install and never leave it.
+
+Untested: every PowerShell change above. No Windows machine was available; the scripts were
+checked by reading them and by the lint test, not by running them. `install-check`'s Windows
+branches (`sc.exe query`, the log directory check) are in the same position. The Linux paths
+were run: `install.sh` in a staging root with a hostile `--host` value and two globs, and
+`install-check` against a live server (8 passed, 0 failed, 4 warnings), a BOM config and a
+malformed config.

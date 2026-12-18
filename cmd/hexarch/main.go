@@ -28,7 +28,7 @@ import (
 	"github.com/hexmon/hexarch/web"
 )
 
-var version = "1.22.8"
+var version = "1.23.0"
 
 // stopCh lets the Windows service wrapper ask serve to shut down.
 var stopCh = make(chan struct{})
@@ -74,6 +74,10 @@ func main() {
 	}
 	if cmd == "verify-ha" {
 		runVerifyHA(os.Args[2:])
+		return
+	}
+	if cmd == "install-check" {
+		runInstallCheck(os.Args[2:])
 		return
 	}
 	if cmd == "verify-install" {
@@ -157,6 +161,8 @@ func usage() {
   hexarch bench -dir A,B,C    measure disk and archive throughput against a target (default 200 Mbps)
   hexarch migrate-db -from catalog.db -to postgres://...   move a SQLite catalog to PostgreSQL
   hexarch verify-ha -a URL -b URL [-vip URL] [-switchover]   check a two-node install and test the switchover
+  hexarch install-check                    check this machine's install with no login: config, data dir,
+                                           TLS, catalog reachability, port, service, release key
   hexarch verify-install -user NAME -disk-dir D:\\ARCH1   run the install checks and write a report
   hexarch import -src DIR     bulk import an existing archive (resumable; keeps capture dates)
   hexarch setting list|get K|set K V   read or change a setting from the command line

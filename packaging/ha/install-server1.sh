@@ -44,7 +44,7 @@ systemctl enable --now docker
 docker compose version >/dev/null
 
 say "Images"
-VER="${HEXARCH_VERSION:-1.22.8}"
+VER="${HEXARCH_VERSION:-1.23.0}"
 REPO="${HEXARCH_REPO:-https://github.com/abhisekrath00-ux/hexarch}"
 have_hexarch(){ docker images --format '{{.Repository}}:{{.Tag}}' | grep -q '^hexarch:'; }
 load_image_tar(){ case "$1" in *.gz) gunzip -c "$1" | docker load;; *) docker load -i "$1";; esac; }
@@ -101,6 +101,8 @@ cat > "$D/ha-disks.map" <<'EOF'
 #bay02  /dev/disk/by-path/pci-0000:00:00.0-scsi-0:0:1:0
 EOF
 
+# escape a value before it goes into the JSON config below
+hx_esc(){ printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\t/\\t/g'; }
 say "HexArch config"
 cat > "$D/config.json" <<EOF
 {
@@ -108,14 +110,14 @@ cat > "$D/config.json" <<EOF
   "role": "active",
   "data_dir": "/var/lib/hexarch",
   "listen": ":8443",
-  "public_host": "${VIP_CIDR%/*}",
+  "public_host": "$(hx_esc "${VIP_CIDR%/*}")",
   "disk_globs": ["/srv/hexarch/disks/*"],
   "allow_non_mountpoint": false,
-  "peer_token": "${PEER_TOKEN}",
+  "peer_token": "$(hx_esc "${PEER_TOKEN}")",
   "node_settings": {
-    "ha_peer_url": "https://${PEER_IP}:8443",
-    "ha_vip_cidr": "${VIP_CIDR}",
-    "ha_vip_iface": "${VIP_IFACE}",
+    "ha_peer_url": "https://$(hx_esc "${PEER_IP}"):8443",
+    "ha_vip_cidr": "$(hx_esc "${VIP_CIDR}")",
+    "ha_vip_iface": "$(hx_esc "${VIP_IFACE}")",
     "ha_mount_command": "hexarch-ha-disks mount",
     "ha_umount_command": "hexarch-ha-disks umount",
     "ha_promote_command": "docker exec -u postgres hexarch-db-1 pg_ctl -D /var/lib/postgresql/data promote -w -t 60",
@@ -124,6 +126,11 @@ cat > "$D/config.json" <<EOF
 }
 EOF
 chmod 600 "$D/config.json"
+# read back: the app checks its own config once the container is up (see Start), and a
+# syntax check here catches an escaping mistake before anything is started
+if command -v jq >/dev/null 2>&1; then
+  jq -e . "$D/config.json" >/dev/null || { echo "[FAIL] $D/config.json is not valid JSON: a value contains a quote or backslash; fix it and run again" >&2; exit 1; }
+fi
 
 cat > "$D/docker-compose.yml" <<EOF
 name: hexarch
@@ -226,6 +233,8 @@ mkdir -p /srv/hexarch/disks
 
 say "Start"
 docker compose -f "$D/docker-compose.yml" up -d
+for i in $(seq 1 60); do docker exec hexarch-app-1 hexarch config-check --config /etc/hexarch/config.json >/dev/null 2>&1 && break; sleep 2; done
+docker exec hexarch-app-1 hexarch config-check --config /etc/hexarch/config.json || { echo "[FAIL] the app cannot load /etc/hexarch/config.json (lines above); fix the config and run: docker compose -f $D/docker-compose.yml up -d" >&2; exit 1; }
 for i in $(seq 1 60); do docker exec hexarch-db-1 pg_isready -U hexarch -d hexarch >/dev/null 2>&1 && break; sleep 2; done
 docker exec -e HEXARCH_PASSWORD="$HEXARCH_ADMIN_PASS" hexarch-app-1 hexarch user add admin admin
 for i in $(seq 1 30); do curl -sk https://127.0.0.1:8443/api/v1/health >/dev/null 2>&1 && break; sleep 2; done

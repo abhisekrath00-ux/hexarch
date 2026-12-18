@@ -8,6 +8,32 @@ param([string]$HostName = "", [string]$Disks = "", [switch]$Yes, [switch]$NoStar
 $ErrorActionPreference = "Stop"
 function Say($m){ Write-Host "  $m" -ForegroundColor Cyan }
 function Ok($m){ Write-Host "  [ok] $m" -ForegroundColor Green }
+# --- one path for every JSON write -------------------------------------------------
+# These three helpers exist because two installs failed on the same class of defect: a
+# byte-order mark (PowerShell 5.1's "Set-Content -Encoding UTF8" adds one), a single value
+# where the program needs an array, an object cut off by ConvertTo-Json's default depth of
+# 2, and a write that nobody read back. Every JSON write below goes through Write-HexArchJson
+# and every config write is read back with Assert-HexArchConfig before success is claimed.
+function Write-HexArchJson([string]$Path, $Object) {
+  $json = $Object | ConvertTo-Json -Depth 10
+  $tmp = "$Path.new"
+  [IO.File]::WriteAllText($tmp, $json, (New-Object System.Text.UTF8Encoding($false)))
+  Move-Item -LiteralPath $tmp -Destination $Path -Force
+}
+function Assert-HexArchConfig([string]$Path, [string]$Exe) {
+  if (-not (Test-Path -LiteralPath $Path)) { throw "config file missing: $Path" }
+  $o = & $Exe config-check --config $Path 2>&1
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host "`n  The configuration failed its own check:" -ForegroundColor Red
+    $o | ForEach-Object { Write-Host "    $_" -ForegroundColor Red }
+    throw "config-check failed for $Path; fix the [ERROR] line above and run the installer again"
+  }
+  Write-Host "  [ok] config read back and checked: $Path" -ForegroundColor Green
+}
+function Assert-HexArchInstallCheck([string]$Exe, [string]$Path) {
+  & $Exe install-check --config $Path
+  if ($LASTEXITCODE -ne 0) { throw "install-check reported [FAIL] lines above: this install is NOT ready" }
+}
 Clear-Host
 @'
  _   _               _             _     
@@ -40,31 +66,41 @@ if (-not (Test-Path $cfgPath)) {
   if ($DatabaseUrl) { $cfg.database_url = $DatabaseUrl } else { $cfg.database = "sqlite" }
   # UTF-8 WITHOUT a byte-order mark: Windows PowerShell 5.1 adds one with -Encoding UTF8,
   # and a BOM in front of the JSON stops the service from starting.
-  $json = $cfg | ConvertTo-Json
-  [IO.File]::WriteAllText($cfgPath, $json, (New-Object System.Text.UTF8Encoding($false)))
+  Write-HexArchJson -Path $cfgPath -Object $cfg
   Ok "wrote $cfgPath"
 } else { Ok "kept your existing $cfgPath" }
-# Validate the config with the program itself before anything is registered: a config that
+# Read the file back with the program itself before anything is registered: a config that
 # does not load would otherwise produce a service that never starts.
-$cc = & "$dir\hexarch.exe" config-check --config "$cfgPath" 2>&1
-if ($LASTEXITCODE -ne 0) {
-  Write-Host "`n  The configuration failed its own check:" -ForegroundColor Red
-  $cc | ForEach-Object { Write-Host "    $_" -ForegroundColor Red }
-  throw "hexarch config-check failed; fix the [ERROR] line above and run the installer again"
-}
-Ok "configuration checked"
+Assert-HexArchConfig -Path $cfgPath -Exe "$dir\hexarch.exe"
 $svc = Get-Service HexArch -ErrorAction SilentlyContinue
-if ($svc) { Stop-Service HexArch -ErrorAction SilentlyContinue; sc.exe delete HexArch | Out-Null; Start-Sleep 2 }
+if ($svc) {
+  Stop-Service HexArch -ErrorAction SilentlyContinue
+  sc.exe delete HexArch | Out-Null
+  for ($i = 0; $i -lt 30 -and (Get-Service HexArch -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
+  if (Get-Service HexArch -ErrorAction SilentlyContinue) { throw "the old HexArch service is still registered after 30 seconds; run 'sc.exe delete HexArch' and start the installer again" }
+}
 New-Service -Name HexArch -DisplayName "HexArch archival storage" -BinaryPathName "`"$dir\hexarch.exe`" serve --config `"$cfgPath`"" -StartupType Automatic | Out-Null
 sc.exe failure HexArch reset= 86400 actions= restart/5000/restart/5000/restart/30000 | Out-Null
-New-NetFirewallRule -DisplayName "HexArch web" -Direction Inbound -Protocol TCP -LocalPort 8443 -Action Allow -ErrorAction SilentlyContinue | Out-Null
-Ok "service registered, firewall port 8443 opened"
+$qc = sc.exe qc HexArch 2>&1 | Out-String
+if ($qc -notmatch [regex]::Escape("$dir\hexarch.exe")) { throw "the service was registered but its command line does not name $dir\hexarch.exe; check: sc.exe qc HexArch" }
+if (-not (Get-NetFirewallRule -DisplayName "HexArch web" -ErrorAction SilentlyContinue)) {
+  New-NetFirewallRule -DisplayName "HexArch web" -Direction Inbound -Protocol TCP -LocalPort 8443 -Action Allow | Out-Null
+}
+# Read back the firewall rule instead of trusting the call that created it: a rule that
+# already existed with another port or disabled would otherwise be reported as opened.
+$fwRule = Get-NetFirewallRule -DisplayName "HexArch web" -ErrorAction SilentlyContinue
+$fwPort = if ($fwRule) { $fwRule | Get-NetFirewallPortFilter } else { $null }
+if (-not $fwRule -or -not $fwPort -or "$($fwPort.LocalPort)" -ne "8443" -or "$($fwRule.Enabled)" -ne "True" -or "$($fwRule.Direction)" -ne "Inbound") {
+  throw "the firewall rule 'HexArch web' is not in place for inbound TCP 8443 (found: port $($fwPort.LocalPort), enabled $($fwRule.Enabled), $($fwRule.Direction)); add it by hand: New-NetFirewallRule -DisplayName 'HexArch web' -Direction Inbound -Protocol TCP -LocalPort 8443 -Action Allow"
+}
+Ok "service registered, firewall rule for 8443 read back and confirmed"
 if (-not $NoStart) {
   Start-Service HexArch; Start-Sleep 3
   $st = (Get-Service HexArch).Status
   if ($st -ne 'Running') {
     Write-Host "`n  The HexArch service did not stay running (status: $st)." -ForegroundColor Red
-    Write-Host "  The service log is not captured, so run it once in the foreground to see the error:" -ForegroundColor Yellow
+    Write-Host "  Service log:  Get-Content '$data\logs\hexarch.log' -Tail 40" -ForegroundColor Yellow
+    Write-Host "  Or run it once in the foreground to see the error directly:" -ForegroundColor Yellow
     Write-Host "    & '$dir\hexarch.exe' serve --config '$cfgPath'" -ForegroundColor Yellow
     Write-Host "  Fix what it reports, then: Start-Service HexArch`n" -ForegroundColor Yellow
     throw "HexArch service failed to start"
@@ -92,7 +128,12 @@ if (-not $NoKeygen -and -not (Test-Path "$data\release.key")) {
   } finally { Remove-Item Env:HEXSIGN_PASSPHRASE -ErrorAction SilentlyContinue }
   }
 } elseif (Test-Path "$data\release.key") { Ok "release key already exists (kept)" }
+if (-not $NoStart) {
+  Say "self-check"
+  Assert-HexArchInstallCheck -Exe "$dir\hexarch.exe" -Path $cfgPath
+}
 Write-Host "`n  HexArch is installed." -ForegroundColor Green
 Write-Host "  Open   https://${HostName}:8443 and create the administrator (first run)."
 Write-Host "  Trust  copy $data\data\tls\ca.crt to client PCs to remove the browser warning."
-Write-Host "  Menu   & '$dir\hexarch.exe' menu --config '$cfgPath'`n"
+Write-Host "  Menu   & '$dir\hexarch.exe' menu --config '$cfgPath'"
+Write-Host "  Check  & '$dir\hexarch.exe' install-check --config '$cfgPath'   (any time; no login needed)`n"

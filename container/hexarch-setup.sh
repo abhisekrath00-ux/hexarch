@@ -36,7 +36,7 @@ ask() { # ask "question" default
   read -r -p "$1 [$2]: " a; echo "${a:-$2}"
 }
 
-VER="${HEXARCH_VERSION:-1.22.8}"
+VER="${HEXARCH_VERSION:-1.23.0}"
 REPO="${HEXARCH_REPO:-https://github.com/abhisekrath00-ux/hexarch}"
 if [ ! -f docker-compose.yml ]; then
   say "Fetching the HexArch $VER files"
@@ -235,7 +235,12 @@ host=$(grep '^HEXARCH_PUBLIC_HOST=' .env | cut -d= -f2); port=$(grep '^HEXARCH_H
 for i in $(seq 1 90); do
   cid=$($SUDO docker compose "${FILES[@]}" ps -q hexarch 2>/dev/null)
   s=$($SUDO docker inspect -f '{{.State.Health.Status}}' "$cid" 2>/dev/null || true)
-  [ "$s" = healthy ] && { printf '\nHexArch is running: https://%s:%s\nOpen it, create the administrator, then use "Network and time" to check the address and the clock.\n' "$host" "$port"; exit 0; }
+  if [ "$s" = healthy ]; then
+    # read the config back inside the running container before calling this a success
+    $SUDO docker compose "${FILES[@]}" exec -T hexarch hexarch install-check --config /etc/hexarch/config.json \
+      || { echo "HexArch is up but install-check reported [FAIL] lines above; nothing is reported as ready until they are fixed."; exit 1; }
+    printf '\nHexArch is running: https://%s:%s\nOpen it, create the administrator, then use "Network and time" to check the address and the clock.\n' "$host" "$port"; exit 0
+  fi
   sleep 2
 done
 echo "HexArch did not become healthy in 3 minutes. See: docker compose logs hexarch"; exit 1

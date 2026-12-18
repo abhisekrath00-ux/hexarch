@@ -71,21 +71,58 @@ if [ "$DBMODE" = postgres ] && [ ! -f "$CONF/config.json" ]; then
     DBURL="postgres://hexarch:$PGPW@127.0.0.1:5432/hexarch"
   fi
 fi
-DBLINE=""; [ -n "$DBURL" ] && DBLINE=$'\n  "database_url": "'"$DBURL"'",'
+# --- config write helpers -----------------------------------------------------------
+# Every value that goes into a JSON config file is escaped, and every config file written
+# here is read back with the program itself before this script reports success. A config
+# that does not load used to be discovered by a service that never started.
+hx_esc(){ printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\t/\\t/g'; }
+hx_check_config(){
+  if _cc="$("$2" config-check --config "$1" 2>&1)"; then
+    printf '  [ok] config read back and checked: %s\n' "$1"
+    return 0
+  fi
+  printf '\n  The config just written does not load:\n' >&2
+  printf '%s\n' "$_cc" | sed 's/^/    /' >&2
+  printf '  Fix the [ERROR] line above and run the installer again; nothing was started.\n' >&2
+  exit 1
+}
+hx_install_check(){
+  if ! "$1" install-check --config "$2"; then
+    printf '\n  install-check reported [FAIL] lines above: this install is NOT ready.\n' >&2
+    exit 1
+  fi
+}
+
+HXBIN="$PREFIX/hexarch"; [ -x "$HXBIN" ] || HXBIN="$BIN"
+DBLINE=""; [ -n "$DBURL" ] && DBLINE=$'\n  "database_url": "'"$(hx_esc "$DBURL")"'",'
 [ "$DBMODE" = sqlite ] && DBLINE=$'\n  "database": "sqlite",'
+# disk_globs is always a JSON array with one element per comma-separated glob. A single glob
+# written as a bare string is what stopped an install before ("cannot unmarshal string into
+# Go struct field Config.disk_globs of type []string").
+GLOBJSON=""
+_oldifs=$IFS; IFS=','
+for _g in $DISKS; do
+  _g="$(printf '%s' "$_g" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+  if [ -n "$_g" ]; then
+    if [ -n "$GLOBJSON" ]; then GLOBJSON="$GLOBJSON, "; fi
+    GLOBJSON="$GLOBJSON\"$(hx_esc "$_g")\""
+  fi
+done
+IFS=$_oldifs
 if [ ! -f "$CONF/config.json" ]; then
   cat >"$CONF/config.json" <<JSON
 {
-  "node_id": "$(hostname -s)",
+  "node_id": "$(hx_esc "$(hostname -s)")",
   "role": "active",
   "data_dir": "/var/lib/hexarch",$DBLINE
   "listen": ":8443",
-  "public_host": "$HOST",
-  "disk_globs": ["$DISKS"]
+  "public_host": "$(hx_esc "$HOST")",
+  "disk_globs": [${GLOBJSON}]
 }
 JSON
   ok "wrote $CONF/config.json"
 else ok "kept your existing $CONF/config.json"; fi
+hx_check_config "$CONF/config.json" "$HXBIN"
 [ -z "$ROOT" ] && chown -R hexarch:hexarch "$DATA" && chown root:hexarch "$CONF/config.json" && chmod 640 "$CONF/config.json"
 
 if [ -z "$ROOT" ]; then
@@ -117,7 +154,10 @@ LimitNOFILE=65536
 WantedBy=multi-user.target
 UNIT
   step "registering the service" systemctl daemon-reload
-  if [ "$START" -eq 1 ]; then step "starting HexArch" bash -c "systemctl enable --now hexarch && sleep 2 && systemctl is-active hexarch"; fi
+  if [ "$START" -eq 1 ]; then
+    step "starting HexArch" bash -c "systemctl enable --now hexarch && sleep 2 && systemctl is-active hexarch"
+    hx_install_check "$HXBIN" "$CONF/config.json"
+  fi
 else say "systemd not used: start with  hexarch serve --config $CONF/config.json"; fi
 
 # Release signing key, generated on THIS server (docs/RELEASE-KEY.md). The private
@@ -139,5 +179,6 @@ printf '\n  %sHexArch is installed.%s\n\n' "$CG$CB" "$C0"
 printf '  Open   %shttps://%s:8443%s  and create the administrator (first run).\n' "$CC" "$HOST" "$C0"
 printf '  Trust  copy %s/var/lib/hexarch/tls/ca.crt to your PCs to remove the browser warning.\n' "$ROOT"
 printf '  Menu   run %shexarch menu --config /etc/hexarch/config.json%s any time.\n' "$CC" "$C0"
+printf '  Check  run %ssudo hexarch install-check --config /etc/hexarch/config.json%s any time (no login needed).\n' "$CC" "$C0"
 printf '  Disks  initialise them in the web UI (Enclosure page) or mount them under %s.\n\n' "$DISKS"
 if [ "$YES" -eq 0 ] && [ -z "$ROOT" ] && [ -t 0 ]; then read -r -p "  Open the menu now? [Y/n] " a; [ "${a:-Y}" != n ] && exec "$PREFIX/hexarch" menu --config /etc/hexarch/config.json; fi

@@ -32,6 +32,34 @@ $env:PGPASSWORD = $env:PGSUPER_PASS
 $pgData = (& $psql -U postgres -h 127.0.0.1 -tAc "SHOW data_directory").Trim()
 if (-not $pgData) { throw "cannot read the PostgreSQL data directory - is PGSUPER_PASS correct for THIS laptop?" }
 $conf = 'C:\ProgramData\HexArch\config.json'
+
+# --- one path for every JSON write -------------------------------------------------
+# A byte-order mark (PowerShell 5.1's "Set-Content -Encoding UTF8" adds one), a single value
+# where the program needs an array, an object cut off by ConvertTo-Json's default depth of 2,
+# and a write nobody read back: each of those stopped an install before. Every JSON write
+# below goes through Write-HexArchJson, and every config write is read back by the program
+# itself before anything is reported as done.
+function Write-HexArchJson([string]$Path, $Object) {
+  $json = $Object | ConvertTo-Json -Depth 10
+  $tmp = "$Path.new"
+  [IO.File]::WriteAllText($tmp, $json, (New-Object System.Text.UTF8Encoding($false)))
+  Move-Item -LiteralPath $tmp -Destination $Path -Force
+}
+function Assert-HexArchConfig([string]$Path, [string]$Exe) {
+  if (-not (Test-Path -LiteralPath $Path)) { throw "config file missing: $Path" }
+  $o = & $Exe config-check --config $Path 2>&1
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host "`n  The configuration failed its own check:" -ForegroundColor Red
+    $o | ForEach-Object { Write-Host "    $_" -ForegroundColor Red }
+    throw "config-check failed for $Path; fix the [ERROR] line above and run the installer again"
+  }
+  Write-Host "  [ok] config read back and checked: $Path" -ForegroundColor Green
+}
+function Assert-HexArchInstallCheck([string]$Exe, [string]$Path) {
+  & $Exe install-check --config $Path
+  if ($LASTEXITCODE -ne 0) { throw "install-check reported [FAIL] lines above: this install is NOT ready" }
+}
+
 $lib  = 'C:\ProgramData\HexArch'
 
 Write-Host "== 1/6 PostgreSQL standby (pg_basebackup from laptop 1) ==" -ForegroundColor Cyan
@@ -62,15 +90,20 @@ Write-Host "== 3/6 base install (no release key on the standby) ==" -ForegroundC
 
 Write-Host "== 4/6 disk map (standby: never mapped) ==" -ForegroundColor Cyan
 Copy-Item (Join-Path $here 'laptop-disks.ps1') (Join-Path $lib 'laptop-disks.ps1') -Force
-@{ host = $Laptop1IP; share = 'hxjbod'; drive = $Drive; user = $ShareUser; pass = $SharePass } |
-  ConvertTo-Json | Set-Content (Join-Path $lib 'laptop-share.json')
+$share = [ordered]@{ host = $Laptop1IP; share = 'hxjbod'; drive = $Drive; user = $ShareUser; pass = $SharePass }
+Write-HexArchJson -Path (Join-Path $lib 'laptop-share.json') -Object $share
+$back = Get-Content (Join-Path $lib 'laptop-share.json') -Raw | ConvertFrom-Json
+if ($back.host -ne $Laptop1IP -or $back.share -ne 'hxjbod' -or $back.drive -ne $Drive) {
+  throw "laptop-share.json did not read back as written (host=$($back.host) share=$($back.share) drive=$($back.drive))"
+}
 
 Write-Host "== 5/6 node identity + HA settings ==" -ForegroundColor Cyan
 $j = Get-Content $conf -Raw | ConvertFrom-Json
 $j | Add-Member -Force -NotePropertyName node_id -NotePropertyValue $NodeId
 $j | Add-Member -Force -NotePropertyName role -NotePropertyValue 'standby'
 $j | Add-Member -Force -NotePropertyName peer_token -NotePropertyValue $PeerToken
-$j | ConvertTo-Json -Depth 8 | Set-Content $conf
+Write-HexArchJson -Path $conf -Object $j
+Assert-HexArchConfig -Path $conf -Exe $exe
 $env:HEXARCH_CONFIG = $conf
 function Set-KV($k,$v){ & $exe setting set $k $v | Out-Null; Write-Host "   $k = $v" }
 Set-KV ha_mount_command  "powershell -NoProfile -ExecutionPolicy Bypass -File C:\ProgramData\HexArch\laptop-disks.ps1 mount"
@@ -88,4 +121,6 @@ public class Idem { public static void Off(){ ServicePointManager.ServerCertific
 [Idem]::Off()
 try { $h = Invoke-RestMethod -TimeoutSec 15 -Uri "https://127.0.0.1:8443/api/v1/health"; Write-Host "   health: $($h.status)" }
 catch { Write-Host "   app not answering yet: check Get-Service HexArch and the logs" -ForegroundColor Yellow }
+Assert-HexArchConfig -Path $conf -Exe $exe
+Assert-HexArchInstallCheck -Exe $exe -Path $conf
 Write-Host "Standby ready. Sign in with laptop 1's admin (replicated). On laptop 1: High availability -> Add second node, enter this laptop's IP." -ForegroundColor Green
